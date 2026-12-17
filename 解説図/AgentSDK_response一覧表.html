@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Agent SDK レスポンス（query から届くメッセージ）一覧表</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #5a8f3c; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #5a8f3c; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #eaf3e4; }
+  tr.key td { background: #fff8e6; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .muted { color: #888; }
+</style>
+</head>
+<body>
+
+<h1>Agent SDK レスポンス（query から届くメッセージ）一覧表</h1>
+<p><code>async for message in query(...)</code> や <code>client.receive_response()</code> で<b>受け取るもの</b>をまとめました。渡すものは <code>AgentSDK_request一覧表.html</code> を見てください。</p>
+<p class="muted">確認元：インストール済みの claude-agent-sdk 0.2.193 の <code>.venv/Lib/site-packages/claude_agent_sdk/types.py</code>（AssistantMessage、UserMessage、SystemMessage、ResultMessage、TextBlock、ThinkingBlock、ToolUseBlock、ToolResultBlock）、および公式ドキュメント https://code.claude.com/docs/en/agent-sdk/python</p>
+
+<h2>0. 全体の形：1回の response ではなく、メッセージが順に届く</h2>
+<p>Messages API では、1回の呼び出しで <b>response が1つ</b>返ってきました。Agent SDK では、エージェントがループを回している間、<b>メッセージが1つずつ順に届きます</b>。</p>
+<pre>SystemMessage      (subtype="init")      ← 開始。セッションの情報など
+AssistantMessage   [text, tool_use(Grep)] ← Claude「検索します」＋ツールの依頼
+UserMessage        [tool_result]          ← SDK がツールを実行した結果（自動）
+AssistantMessage   [tool_use(Read)]
+UserMessage        [tool_result]
+AssistantMessage   [text]                 ← 最後の答え
+ResultMessage      (subtype="success")    ← 最後に1回だけ。まとめ</pre>
+<div class="note">これは、段階5で <code>messages</code> に積み上げていた会話の履歴が、<b>そのまま順に流れてくる</b>ものです。<code>UserMessage</code> の tool_result は、あなたの <code>run_tool</code> が作っていたものを、SDK が代わりに作っています。</div>
+
+<h2>1. メッセージの種類</h2>
+<table>
+  <tr><th>型</th><th>いつ届くか</th><th>主なフィールド</th><th>Messages API でいうと</th></tr>
+  <tr class="key"><td><code>AssistantMessage</code></td><td>Claude が発言するたび</td><td><code>content</code>（ブロックのリスト）、<code>model</code>、<code>stop_reason</code>、<code>usage</code>、<code>session_id</code>、<code>parent_tool_use_id</code>、<code>error</code></td><td>1回分の <code>response</code></td></tr>
+  <tr><td><code>UserMessage</code></td><td>ツールの結果を返すとき（SDK が自動で作る）</td><td><code>content</code>（tool_result など）、<code>tool_use_result</code>、<code>parent_tool_use_id</code></td><td>tool_result を入れた user のメッセージ</td></tr>
+  <tr><td><code>SystemMessage</code></td><td>開始のときなど</td><td><code>subtype</code>（"init" など）、<code>data</code>（dict）</td><td>—</td></tr>
+  <tr class="key"><td><code>ResultMessage</code></td><td><b>最後に1回だけ</b></td><td>→ 3章</td><td>ループの終わり（<code>stop_reason != "tool_use"</code> で return したところ）</td></tr>
+</table>
+<p class="muted"><code>include_partial_messages=True</code> にすると、ストリーミングの途中経過のイベント（StreamEvent）も届きます。</p>
+
+<h2>2. content の中のブロック</h2>
+<table>
+  <tr><th>型</th><th>読めるフィールド</th><th>どのメッセージに入るか</th></tr>
+  <tr><td><code>TextBlock</code></td><td><code>text</code></td><td>AssistantMessage</td></tr>
+  <tr><td><code>ThinkingBlock</code></td><td><code>thinking</code>、<code>signature</code></td><td>AssistantMessage</td></tr>
+  <tr class="key"><td><code>ToolUseBlock</code></td><td><code>id</code>、<code>name</code>（ツール名）、<code>input</code>（引数の dict）</td><td>AssistantMessage</td></tr>
+  <tr><td><code>ToolResultBlock</code></td><td><code>tool_use_id</code>、<code>content</code>、<code>is_error</code></td><td>UserMessage</td></tr>
+</table>
+<div class="warn"><b>Messages API との違い</b>：Messages API のブロックは <code>block.type == "text"</code> で種類を確かめました。Agent SDK のブロックは Python のクラスなので、<code>isinstance(block, TextBlock)</code> か <code>hasattr(block, "text")</code> で確かめます（<code>type</code> のフィールドはありません）。</div>
+
+<h3>表示の書き方</h3>
+<pre>from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
+
+def print_message(message):
+    if isinstance(message, AssistantMessage):
+        for block in message.content:
+            if isinstance(block, TextBlock):
+                print(block.text)
+            elif isinstance(block, ToolUseBlock):
+                print(f"[ツール] {block.name} {block.input}")
+    elif isinstance(message, ResultMessage):
+        ...</pre>
+
+<h2>3. ResultMessage のフィールド</h2>
+<table>
+  <tr><th>フィールド</th><th>型</th><th>中身</th></tr>
+  <tr class="key"><td><code>subtype</code></td><td>str</td><td>どう終わったか（下の表）</td></tr>
+  <tr class="key"><td><code>is_error</code></td><td>bool</td><td>エラーで終わったとき True</td></tr>
+  <tr class="key"><td><code>result</code></td><td>str または None</td><td>最終的な答えの文字列。<b>success のときだけ</b>意味がある</td></tr>
+  <tr><td><code>structured_output</code></td><td>任意</td><td><code>output_format</code> を指定したときの結果（Messages API の <code>parsed_output</code> にあたる）</td></tr>
+  <tr class="key"><td><code>num_turns</code></td><td>int</td><td>何往復したか</td></tr>
+  <tr class="key"><td><code>total_cost_usd</code></td><td>float または None</td><td>かかった料金（ドル）</td></tr>
+  <tr><td><code>usage</code></td><td>dict または None</td><td>トークン数（メインのループの分。サブエージェントの分は含まない）</td></tr>
+  <tr><td><code>model_usage</code></td><td>dict または None</td><td>モデルごとの使用量</td></tr>
+  <tr class="key"><td><code>session_id</code></td><td>str</td><td>セッションの ID。<b>あとで <code>resume</code> に渡すと続きから再開できる</b></td></tr>
+  <tr><td><code>duration_ms</code>、<code>duration_api_ms</code></td><td>int</td><td>かかった時間（全体、API の分）のミリ秒</td></tr>
+  <tr><td><code>stop_reason</code></td><td>str または None</td><td>最後の返事の stop_reason</td></tr>
+  <tr><td><code>permission_denials</code></td><td>list または None</td><td>拒否されたツールの呼び出し</td></tr>
+  <tr><td><code>errors</code>、<code>api_error_status</code></td><td>list、int</td><td>エラーの内容、API のエラーのステータスコード</td></tr>
+</table>
+
+<h3>subtype の値</h3>
+<table>
+  <tr><th>subtype</th><th>意味</th><th>アプリがすること</th></tr>
+  <tr><td><code>"success"</code></td><td>最後まで終わった</td><td><code>result</code> を使う</td></tr>
+  <tr><td><code>"error_max_turns"</code></td><td><code>max_turns</code> の上限に達して止まった</td><td>result を使わない。上限を見直す、続きから再開する、など</td></tr>
+  <tr><td><code>"error_max_budget_usd"</code></td><td><code>max_budget_usd</code> の上限に達した</td><td>同上</td></tr>
+  <tr><td><code>"error_during_execution"</code></td><td>実行中にエラーが起きた</td><td><code>errors</code> を確かめる</td></tr>
+  <tr><td><code>"error_max_structured_output_retries"</code></td><td>output_format どおりの出力が作れなかった</td><td>スキーマを見直す</td></tr>
+</table>
+<div class="warn">Messages API で「<code>stop_reason</code> を確かめてから content を読む」のと同じで、Agent SDK では「<b><code>subtype</code> を確かめてから <code>result</code> を使う</b>」が大事です。</div>
+
+<h2>4. Messages API のレスポンスとの対応</h2>
+<table>
+  <tr><th>Messages API（response一覧表.html）</th><th>Agent SDK</th></tr>
+  <tr><td><code>response</code>（1回分）</td><td><code>AssistantMessage</code>（ループの1往復ごとに1つ）</td></tr>
+  <tr><td><code>response.content</code></td><td><code>AssistantMessage.content</code></td></tr>
+  <tr><td><code>block.type == "text"</code></td><td><code>isinstance(block, TextBlock)</code></td></tr>
+  <tr><td><code>response.stop_reason</code></td><td>途中：<code>AssistantMessage.stop_reason</code>／最後：<code>ResultMessage.subtype</code></td></tr>
+  <tr><td><code>response.usage</code></td><td><code>AssistantMessage.usage</code>（1往復ごと）、<code>ResultMessage.usage</code>（合計）、<code>ResultMessage.total_cost_usd</code></td></tr>
+  <tr><td><code>parsed_output</code>（parse のとき）</td><td><code>ResultMessage.structured_output</code></td></tr>
+  <tr><td>自分で作った tool_result</td><td><code>UserMessage</code> の <code>ToolResultBlock</code>（SDK が自動で作る）</td></tr>
+  <tr><td>—（API はステートレス）</td><td><code>session_id</code>（セッションを再開するための ID）</td></tr>
+</table>
+
+</body>
+</html>

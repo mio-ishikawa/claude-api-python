@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Agent SDK フック一覧表</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1200px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #5a8f3c; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #5a8f3c; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #eaf3e4; white-space: nowrap; }
+  td.name { font-weight: bold; white-space: nowrap; }
+  tr.tool td { background: #fbfdf9; }
+  tr.often td.name { color: #1d5e8f; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; font-size: 13px; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .muted { color: #888; }
+  .kw { background: #fff3c4; padding: 0 4px; border-radius: 3px; font-weight: bold; }
+  .ok { color: #1e6b3a; font-weight: bold; }
+  .ng { color: #999; }
+  .flow { display: grid; grid-template-columns: 220px 1fr; gap: 0; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; margin: 12px 0; }
+  .flow div { padding: 8px 12px; border-bottom: 1px solid #eee; }
+  .flow .step { background: #f7f9fa; color: #555; }
+  .flow .hook { font-weight: bold; color: #5a8f3c; }
+  .flow .indent { padding-left: 36px; }
+</style>
+</head>
+<body>
+
+<h1>Agent SDK フック一覧表</h1>
+<p>「どのフックが、いつ動くか」をまとめた表です。試験では、<b>問題文のタイミングを表す言葉</b>からフックを選びます。</p>
+<p class="muted">確認元：インストール済みの claude-agent-sdk 0.2.193 の types.py<br>
+・HookEvent（325〜336行目）、各フックの入力（BaseHookInput〜PermissionRequestHookInput）、各フックの戻り値（〜HookSpecificOutput）、SyncHookJSONOutput（815〜851行目）<br>
+・Python.json の各問題の解説、agent.py で実装したフック（2026-12-16 作成）</p>
+
+<h2>1. エージェントの流れと、フックが動く場所</h2>
+<div class="flow">
+  <div class="step">セッション開始／resume で再開</div><div class="hook">SessionStart <span class="muted">（始まったときに1回）</span></div>
+  <div class="step">利用者がメッセージを送る</div><div class="hook">UserPromptSubmit <span class="muted">（送るたび、Claude が読む前）</span></div>
+  <div class="step">Claude がツールを使おうとする</div><div class="hook">PreToolUse <span class="muted">（使う前）</span></div>
+  <div class="step indent">許可の確認が必要なとき</div><div class="hook">PermissionRequest</div>
+  <div class="step indent">ツールを実行 → 成功</div><div class="hook">PostToolUse <span class="muted">（使ったあと）</span></div>
+  <div class="step indent">ツールを実行 → 失敗</div><div class="hook">PostToolUseFailure</div>
+  <div class="step">サブエージェントを呼ぶ</div><div class="hook">SubagentStart → … → SubagentStop</div>
+  <div class="step">会話が長くなって要約する</div><div class="hook">PreCompact <span class="muted">（要約の前）</span></div>
+  <div class="step">利用者に通知を出す</div><div class="hook">Notification</div>
+  <div class="step">Claude が答え終わろうとする</div><div class="hook">Stop <span class="muted">（終わる前）</span></div>
+</div>
+<p>ツールを使う部分（PreToolUse〜PostToolUse）は、Claude がツールを呼ぶたびに<b>くり返し</b>動きます。</p>
+
+<h2>2. フック一覧表</h2>
+<table>
+  <tr><th>フック</th><th>いつ動く</th><th>主な入力（input_data）</th><th>返せる主なもの</th><th>止められるか</th><th>問題文の合言葉</th><th>関連問題</th></tr>
+  <tr class="often"><td class="name">SessionStart</td><td>セッションの開始時・再開時</td><td>—（Python の型の一覧では確認できず）</td><td><code>additionalContext</code></td><td class="ng">—</td><td><span class="kw">始めたとき・再開したときに1回だけ</span></td><td>問題17</td></tr>
+  <tr class="often"><td class="name">UserPromptSubmit</td><td>利用者がメッセージを送ったとき（Claude が読む前）</td><td><code>prompt</code>（送られた文）</td><td><code>additionalContext</code>、<code>decision: "block"</code></td><td class="ok">止められる（block）</td><td><span class="kw">メッセージを送るたびに</span></td><td>問題48</td></tr>
+  <tr class="often tool"><td class="name">PreToolUse</td><td>ツールを使う前</td><td><code>tool_name</code>、<code>tool_input</code>、<code>tool_use_id</code></td><td><code>permissionDecision</code>（allow／deny／ask／defer）、<code>permissionDecisionReason</code>、<code>updatedInput</code>、<code>additionalContext</code></td><td class="ok">止められる（deny）</td><td><span class="kw">使う前に止めたい／入力を直したい</span></td><td>agent.py、問題42</td></tr>
+  <tr class="tool"><td class="name">PermissionRequest</td><td>ツールの許可を確認するとき</td><td><code>tool_name</code>、<code>tool_input</code>、<code>permission_suggestions</code></td><td><code>decision</code></td><td class="ok">許可・拒否を決める</td><td>許可の確認の場面</td><td>—</td></tr>
+  <tr class="often tool"><td class="name">PostToolUse</td><td>ツールが成功したあと</td><td><code>tool_name</code>、<code>tool_input</code>、<code>tool_response</code>、<code>duration_ms</code></td><td><code>additionalContext</code>、<code>updatedToolOutput</code></td><td class="ng">ツールは実行済み（取り消せない）</td><td><span class="kw">使ったあとに記録・整形したい</span></td><td>問題11の [2]、問題48の [0]（どちらも×）</td></tr>
+  <tr class="tool"><td class="name">PostToolUseFailure</td><td>ツールが失敗したあと</td><td><code>tool_name</code>、<code>error</code>、<code>is_interrupt</code></td><td><code>additionalContext</code></td><td class="ng">—</td><td>ツールが失敗したときに</td><td>—</td></tr>
+  <tr><td class="name">SubagentStart</td><td>サブエージェントが起動したとき</td><td><code>agent_id</code>、<code>agent_type</code></td><td><code>additionalContext</code></td><td class="ng">—</td><td>サブエージェントの起動時に</td><td>問題17の [3]（×）</td></tr>
+  <tr><td class="name">SubagentStop</td><td>サブエージェントが終わろうとしたとき</td><td><code>agent_id</code>、<code>stop_hook_active</code>、<code>last_assistant_message</code></td><td><code>additionalContext</code>、<code>decision: "block"</code></td><td class="ok">止められる（block）</td><td>サブエージェントを終わらせたくない</td><td>—</td></tr>
+  <tr class="often"><td class="name">PreCompact</td><td>会話を要約（コンパクション）する前</td><td><code>trigger</code>（manual／auto）、<code>custom_instructions</code></td><td>—</td><td class="ng">—</td><td><span class="kw">要約の前に全文を残したい</span></td><td>問題7</td></tr>
+  <tr><td class="name">Notification</td><td>利用者に通知を出すとき</td><td><code>message</code>、<code>notification_type</code></td><td><code>additionalContext</code></td><td class="ng">—</td><td>通知を別の場所に送りたい</td><td>—</td></tr>
+  <tr class="often"><td class="name">Stop</td><td>Claude が答え終わろうとしたとき</td><td><code>stop_hook_active</code>、<code>last_assistant_message</code></td><td><code>decision: "block"</code> ＋ <code>reason</code>、<code>additionalContext</code></td><td class="ok">止められる（block）</td><td><span class="kw">終える前に確かめたい／テストが通るまで終わらせない</span></td><td>問題11</td></tr>
+</table>
+<p class="muted">青い名前は、試験でよく出るフックです。薄い緑の行は、ツールを使うたびに動くフックです。</p>
+
+<div class="warn">SessionStart は、Python の SDK の HookEvent（325〜336行目）の一覧にはありません（戻り値の型だけはあります）。問題17は TypeScript の問題です。Python のコールバックで使えるかどうかは確かめていません。</div>
+
+<h2>3. 戻り値の形（2階建て）</h2>
+<pre>{
+    # 1階：どのフックでも使える共通の項目
+    "decision": "block",          # 止める（UserPromptSubmit、Stop など）
+    "reason": "...",              # 止めた理由（Claude に届く）
+    "systemMessage": "...",       # 利用者の画面に出る警告（Claude には届かない）
+    "continue_": False,           # 処理を続けるか
+
+    # 2階：そのフック専用の項目
+    "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",    # どのフック用かの名札（必須）
+        "permissionDecision": "deny",
+        "updatedInput": {...},            # ツールの入力をまるごと置き換える
+        "additionalContext": "...",       # Claude のコンテキストに足す
+    },
+}</pre>
+<table>
+  <tr><th>項目</th><th>届く先</th><th>よくある間違い</th></tr>
+  <tr><td><code>additionalContext</code></td><td><b>Claude</b></td><td>—</td></tr>
+  <tr><td><code>systemMessage</code></td><td><b>利用者の画面</b></td><td>名前に「system」があるので Claude に届くと思いがち（問題48の [1]）</td></tr>
+  <tr><td><code>updatedInput</code></td><td>ツールの入力</td><td>1階に置くと無視される。<b>hookSpecificOutput の中</b>に入れる。入力を<b>まるごと</b>置き換えるので、元の項目を残す（問題42）</td></tr>
+</table>
+
+<h2>4. フックの書き方は2種類</h2>
+<table>
+  <tr><th></th><th>コールバック（Python の関数）</th><th>コマンドのフック</th></tr>
+  <tr><td>書く場所</td><td><code>ClaudeAgentOptions(hooks=...)</code></td><td><code>settings.json</code></td></tr>
+  <tr><td>中身</td><td>async の Python の関数</td><td>シェルのコマンド（スクリプト）</td></tr>
+  <tr><td>Claude に情報を渡す方法</td><td><code>additionalContext</code> を返す</td><td>標準出力に出す（UserPromptSubmit など）</td></tr>
+  <tr><td>動く条件</td><td>いつでも</td><td><b>settings.json が読み込まれていること</b>（setting_sources が None、または含まれている）</td></tr>
+  <tr><td>例</td><td>agent.py の <code>check_question_number</code></td><td>問題48の [2]</td></tr>
+</table>
+
+<h2>5. 覚え方：名前を「いつ ＋ 何が」に分ける</h2>
+<table>
+  <tr><th>名前</th><th>いつ</th><th>何が</th></tr>
+  <tr><td><b>Pre</b>ToolUse</td><td>前</td><td>ツールを使う</td></tr>
+  <tr><td><b>Post</b>ToolUse</td><td>あと</td><td>ツールを使った</td></tr>
+  <tr><td><b>Pre</b>Compact</td><td>前</td><td>要約する</td></tr>
+  <tr><td>UserPrompt<b>Submit</b></td><td>送られたとき</td><td>利用者の文が</td></tr>
+  <tr><td>Session<b>Start</b></td><td>開始</td><td>セッションの</td></tr>
+  <tr><td><b>Stop</b></td><td>終わるとき</td><td>Claude の応答が</td></tr>
+</table>
+
+<div class="note"><b>「確実に」「モデルの判断に任せず」と書いてあったら</b>：止める力を持つ仕組み（PreToolUse の deny、Stop／UserPromptSubmit の block）を選びます。プロンプトやツールの説明で「頼む」選択肢は、確実ではありません（問題7、11）。</div>
+
+</body>
+</html>

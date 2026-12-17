@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude API 学習まとめ（段階1〜3）</title>
+<style>
+  :root {
+    --bg: #fafaf7;
+    --card: #ffffff;
+    --ink: #1f2328;
+    --muted: #59636e;
+    --line: #d0d7de;
+    --app: #0969da;      /* アプリ（自分のコード） */
+    --app-bg: #ddf4ff;
+    --api: #8250df;      /* Claude API */
+    --api-bg: #fbefff;
+    --think: #9a6700;    /* thinking */
+    --think-bg: #fff8c5;
+    --text: #1a7f37;     /* text */
+    --text-bg: #dafbe1;
+    --msg: #59636e;      /* message_* */
+    --msg-bg: #f0f2f4;
+    --warn: #cf222e;
+    --warn-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px 80px;
+    background: var(--bg); color: var(--ink);
+    font-family: "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif;
+    line-height: 1.75; font-size: 15px;
+  }
+  main { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 {
+    font-size: 20px; margin: 48px 0 12px; padding-bottom: 6px;
+    border-bottom: 2px solid var(--ink);
+  }
+  h2 .no { display: inline-block; background: var(--ink); color: #fff;
+    border-radius: 4px; padding: 0 8px; margin-right: 8px; font-size: 15px; }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  code {
+    font-family: "Cascadia Code", "Consolas", monospace; font-size: 13px;
+    background: #eff1f3; padding: 1px 5px; border-radius: 4px;
+  }
+  pre {
+    font-family: "Cascadia Code", "Consolas", monospace; font-size: 13px;
+    background: #1f2328; color: #e6edf3; padding: 14px 16px; border-radius: 8px;
+    overflow-x: auto; line-height: 1.6; margin: 10px 0;
+  }
+  pre .c { color: #8b949e; }       /* コメント */
+  pre .k { color: #ff7b72; }       /* キーワード */
+  pre .s { color: #a5d6ff; }       /* 文字列 */
+  pre .hl-t { background: rgba(154,103,0,.45); border-radius: 3px; padding: 0 2px; }
+  pre .hl-x { background: rgba(26,127,55,.45); border-radius: 3px; padding: 0 2px; }
+  pre .hl-e { background: rgba(130,80,223,.5); border-radius: 3px; padding: 0 2px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 20px; margin: 12px 0;
+  }
+  .note {
+    border-left: 4px solid var(--app); background: var(--app-bg);
+    padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0;
+  }
+  .warn {
+    border-left: 4px solid var(--warn); background: var(--warn-bg);
+    padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0;
+  }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; background: var(--card); }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; white-space: nowrap; }
+  td:first-child { white-space: nowrap; }
+
+  /* ---------- 全体の流れの図 ---------- */
+  .flow { display: flex; align-items: stretch; gap: 0; flex-wrap: wrap; margin: 16px 0; }
+  .flow .box {
+    flex: 1 1 0; min-width: 150px; border-radius: 10px; padding: 12px 14px;
+    border: 2px solid; font-size: 14px;
+  }
+  .flow .box b { display: block; font-size: 15px; margin-bottom: 4px; }
+  .flow .arrow {
+    flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center;
+    align-items: center; padding: 0 6px; color: var(--muted); font-size: 12px; min-width: 70px;
+  }
+  .flow .arrow span.a { font-size: 24px; line-height: 1; color: var(--ink); }
+  .app { border-color: var(--app); background: var(--app-bg); }
+  .api { border-color: var(--api); background: var(--api-bg); }
+
+  /* ---------- 入れ子の構造図 ---------- */
+  .nest { border: 2px solid; border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+  .nest > .label { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+  .nest .nest { margin-left: 4px; }
+  .n-req  { border-color: var(--app); background: var(--app-bg); }
+  .n-res  { border-color: var(--api); background: var(--api-bg); }
+  .n-list { border-color: var(--line); background: #fff; border-style: dashed; }
+  .n-think { border-color: var(--think); background: var(--think-bg); }
+  .n-text  { border-color: var(--text); background: var(--text-bg); }
+  .n-plain { border-color: var(--line); background: #fff; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > .nest { flex: 1 1 260px; }
+  .kv { font-family: "Cascadia Code", "Consolas", monospace; font-size: 13px; }
+  .kv .key { color: var(--api); font-weight: 600; }
+  .side { color: var(--muted); font-size: 13px; }
+
+  /* ---------- 台本（messages）の図 ---------- */
+  .script { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+  .line { display: flex; gap: 10px; align-items: flex-start; }
+  .who {
+    flex: 0 0 96px; text-align: center; font-weight: 700; font-size: 13px;
+    border-radius: 6px; padding: 4px 0;
+  }
+  .who.user { background: var(--app); color: #fff; }
+  .who.asst { background: var(--api); color: #fff; }
+  .who.sys  { background: var(--ink); color: #fff; }
+  .say { flex: 1; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font-size: 14px; }
+  .say.new { border: 2px solid var(--warn); }
+
+  /* ---------- 時間軸の比較 ---------- */
+  .timeline { margin: 10px 0 18px; }
+  .tl-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .tl-label { flex: 0 0 150px; font-size: 13px; font-weight: 600; }
+  .tl-bar { flex: 1; display: flex; height: 30px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+  .tl-bar div { display: flex; align-items: center; justify-content: center; font-size: 12px; white-space: nowrap; overflow: hidden; }
+  .wait { background: repeating-linear-gradient(45deg, #eee, #eee 6px, #f8f8f8 6px, #f8f8f8 12px); color: var(--muted); }
+  .chunk { background: var(--text-bg); border-right: 1px solid #fff; color: var(--text); }
+  .all { background: var(--text); color: #fff; }
+
+  /* ---------- イベントの流れ ---------- */
+  .events { display: grid; grid-template-columns: 220px 1fr; gap: 0; margin: 14px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+  .events .h { background: #f6f8fa; font-weight: 700; font-size: 13px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .ev, .ex { padding: 6px 12px; border-bottom: 1px solid #eef0f2; font-size: 13px; }
+  .ev { font-family: "Cascadia Code", "Consolas", monospace; font-weight: 600; }
+  .ex .kv { display: inline; }
+  .ev.m { color: var(--msg); background: var(--msg-bg); }
+  .ex.m { background: var(--msg-bg); }
+  .ev.t { color: var(--think); background: var(--think-bg); padding-left: 28px; }
+  .ex.t { background: var(--think-bg); }
+  .ev.x { color: var(--text); background: var(--text-bg); padding-left: 28px; }
+  .ex.x { background: var(--text-bg); }
+  .ev.p { color: var(--muted); font-style: italic; padding-left: 28px; }
+  .group-label { grid-column: 1 / -1; font-size: 12px; font-weight: 700; padding: 4px 12px; }
+  .group-label.t { background: var(--think); color: #fff; }
+  .group-label.x { background: var(--text); color: #fff; }
+
+  /* ---------- 3つのtype ---------- */
+  .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+  .type-card { border: 2px solid; border-radius: 10px; padding: 12px; background: #fff; }
+  .type-card h4 { margin: 0 0 6px; font-size: 14px; font-family: "Cascadia Code", "Consolas", monospace; }
+  .type-card .q { font-weight: 700; margin-bottom: 6px; }
+  .type-card ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+  .tc-e { border-color: var(--api); }
+  .tc-b { border-color: var(--think); }
+  .tc-d { border-color: var(--text); }
+  @media (max-width: 760px) {
+    .types { grid-template-columns: 1fr; }
+    .events { grid-template-columns: 1fr; }
+    .flow .arrow { min-width: 100%; padding: 6px 0; }
+    .flow .arrow span.a { transform: rotate(90deg); }
+  }
+
+  .toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 20px; }
+  .toc ol { margin: 4px 0; padding-left: 22px; }
+  .toc a { color: var(--app); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; margin: 6px 0; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 2px solid; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Claude API 学習まとめ（段階1〜3）</h1>
+<p class="lead"><code>explain.py</code> を作りながら学んだことを、図と用語で整理したメモです。</p>
+
+<nav class="toc">
+  <b>目次</b>
+  <ol>
+    <li><a href="#s1">全体の流れ：explain.py は何をしているか</a></li>
+    <li><a href="#s2">送るもの（リクエスト）の形</a></li>
+    <li><a href="#s3">messages は「台本」：会話の続け方（段階2）</a></li>
+    <li><a href="#s4">返ってくるもの（レスポンス）の形</a></li>
+    <li><a href="#s5">ストリーミングとは（段階3）</a></li>
+    <li><a href="#s6">イベントの流れ</a></li>
+    <li><a href="#s7">3つの「type」を区別する</a></li>
+    <li><a href="#s8">コードとの対応</a></li>
+    <li><a href="#s9">「ブロック」という言葉の2つの意味</a></li>
+    <li><a href="#s10">用語集</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="s1"><span class="no">1</span>全体の流れ：explain.py は何をしているか</h2>
+
+<div class="legend">
+  <span><i style="border-color:var(--app);background:var(--app-bg)"></i>自分のコード（PC の中）</span>
+  <span><i style="border-color:var(--api);background:var(--api-bg)"></i>Claude API（Anthropic のサーバー）</span>
+</div>
+
+<div class="flow">
+  <div class="box app">
+    <b>① Python.json</b>
+    問題77問ぶんのデータ（JSON）
+  </div>
+  <div class="arrow"><span class="a">→</span>json.load</div>
+  <div class="box app">
+    <b>② questions</b>
+    dict が並んだ list。<br><code>questions[0]</code> で1問ぶん
+  </div>
+  <div class="arrow"><span class="a">→</span>build_prompt</div>
+  <div class="box app">
+    <b>③ プロンプト（文字列）</b>
+    問題文＋選択肢＋公式の解説
+  </div>
+</div>
+<div class="flow">
+  <div class="box app">
+    <b>④ リクエスト</b>
+    model・max_tokens・system・messages をまとめて送る
+  </div>
+  <div class="arrow"><span class="a">→</span>client.messages<br>.stream(...)</div>
+  <div class="box api">
+    <b>⑤ Claude API</b>
+    モデル（Haiku 5.5）が返事を作る
+  </div>
+  <div class="arrow"><span class="a">→</span>イベントが<br>少しずつ届く</div>
+  <div class="box app">
+    <b>⑥ 表示＋履歴に追加</b>
+    本文を表示し、<code>response.content</code> を messages に追加
+  </div>
+</div>
+
+<div class="note">
+  <b>大事な前提：API はステートレス</b><br>
+  API は前回のやり取りを覚えていません。モデルが知っているのは<b>そのリクエストで送った内容だけ</b>です。だから会話を続けるには、アプリ側（自分のコード）で履歴を持って、毎回全部送ります（→ <a href="#s3">3章</a>）。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s2"><span class="no">2</span>送るもの（リクエスト）の形</h2>
+
+<div class="nest n-req">
+  <div class="label">client.messages.stream(...) の引数</div>
+  <div class="kv"><span class="key">model</span>="claude-haiku-5-5" <span class="side">… どのモデルを使うか</span></div>
+  <div class="kv"><span class="key">max_tokens</span>=2000 <span class="side">… 返事の長さの<b>上限</b>。超えると途中で打ち切られる（長さを指示するものではない）</span></div>
+  <div class="kv"><span class="key">system</span>=SYSTEM_PROMPT <span class="side">… 会話全体の決まりごと（役割・ルール）。messages とは<b>別の場所</b></span></div>
+  <div class="nest n-list">
+    <div class="label"><span class="kv"><span class="key">messages</span></span>=[ ... ] <span class="side">… 会話の記録（list）</span></div>
+    <div class="row">
+      <div class="nest n-plain">
+        <div class="label">dict（発言1つ）</div>
+        <div class="kv"><span class="key">"role"</span>: "user" <span class="side">… 誰が</span></div>
+        <div class="kv"><span class="key">"content"</span>: "問題文…" <span class="side">… 何を</span></div>
+      </div>
+      <div class="nest n-plain">
+        <div class="label">dict（発言1つ）</div>
+        <div class="kv"><span class="key">"role"</span>: "assistant"</div>
+        <div class="kv"><span class="key">"content"</span>: response.content</div>
+      </div>
+      <div class="nest n-plain">
+        <div class="label">dict（発言1つ）</div>
+        <div class="kv"><span class="key">"role"</span>: "user"</div>
+        <div class="kv"><span class="key">"content"</span>: "質問…"</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<table>
+  <tr><th>置き場所</th><th>入れるもの</th><th>覚え方</th></tr>
+  <tr><td><code>system</code></td><td>役割・ルールなど、ずっと効かせたい指示</td><td>運営者からの指示。履歴を削っても消えない</td></tr>
+  <tr><td><code>messages</code> の <code>"user"</code></td><td>利用者の発言（問題・質問）</td><td>利用者の言葉</td></tr>
+  <tr><td><code>messages</code> の <code>"assistant"</code></td><td>Claude の過去の返事</td><td>Claude の言葉</td></tr>
+</table>
+
+<div class="warn">
+  <b>段階2でつまずいた点</b>：<code>messages</code> のリストに入れていいのは <code>{"role": ..., "content": ...}</code> の <b>dict だけ</b>。文字列だけ・<code>response</code> 全体・dict のままの問題データを入れると <b>400 invalid_request_error</b>（リクエストの形が間違い）になります。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s3"><span class="no">3</span>messages は「台本」：会話の続け方（段階2）</h2>
+
+<p>送るたびに<b>後ろに追加</b>していきます（古い順）。毎回この全部を送るので、質問するほど<b>入力トークンが増えていきます</b>。</p>
+
+<div class="row">
+  <div class="card" style="flex:1 1 280px">
+    <b>1回目の送信</b>
+    <div class="script">
+      <div class="line"><div class="who sys">system</div><div class="say">講師の役割・ルール（毎回送る）</div></div>
+      <div class="line"><div class="who user">user</div><div class="say new">問題＋公式の解説</div></div>
+    </div>
+    <div class="side">→ 返事（解説）が届く</div>
+  </div>
+  <div class="card" style="flex:1 1 280px">
+    <b>2回目の送信</b>
+    <div class="script">
+      <div class="line"><div class="who sys">system</div><div class="say">講師の役割・ルール</div></div>
+      <div class="line"><div class="who user">user</div><div class="say">問題＋公式の解説</div></div>
+      <div class="line"><div class="who asst">assistant</div><div class="say">解説（1回目の返事）</div></div>
+      <div class="line"><div class="who user">user</div><div class="say new">質問1</div></div>
+    </div>
+    <div class="side">→ 解説を踏まえた返事が届く</div>
+  </div>
+</div>
+
+<pre><span class="c"># 1回分の流れ（最初の解説も、ループの中の質問も、同じ3行の形）</span>
+messages.append({<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: 質問})              <span class="c"># ① 発言を追加</span>
+response = call_api_and_render(messages)                       <span class="c"># ② 履歴を丸ごと送る</span>
+messages.append({<span class="s">"role"</span>: <span class="s">"assistant"</span>, <span class="s">"content"</span>: response.content})  <span class="c"># ③ 返事を追加</span></pre>
+
+<div class="note">
+  assistant の発言には、本文の文字列だけでなく <code>response.content</code>（<a href="#s4">コンテンツブロック</a>のリスト全体）を入れます。thinking のブロックもそのまま返すのが推奨です。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s4"><span class="no">4</span>返ってくるもの（レスポンス）の形</h2>
+
+<div class="nest n-res">
+  <div class="label">response（Message オブジェクト）</div>
+  <div class="nest n-list">
+    <div class="label"><span class="kv"><span class="key">content</span></span> = [ ... ] <span class="side">… <b>コンテンツブロック</b>のリスト</span></div>
+    <div class="row">
+      <div class="nest n-think">
+        <div class="label">コンテンツブロック①</div>
+        <div class="kv"><span class="key">type</span> = "thinking"</div>
+        <div class="kv"><span class="key">thinking</span> = "まず問題文を…"</div>
+        <div class="side">思考。Haiku 5.5 では既定で中身が空</div>
+      </div>
+      <div class="nest n-text">
+        <div class="label">コンテンツブロック②</div>
+        <div class="kv"><span class="key">type</span> = "text"</div>
+        <div class="kv"><span class="key">text</span> = "正解は[0]です…"</div>
+        <div class="side">本文</div>
+      </div>
+    </div>
+  </div>
+  <div class="kv"><span class="key">stop_reason</span> = "end_turn" <span class="side">… なぜ止まったか（end_turn＝言い終えた／max_tokens＝上限で切れた）</span></div>
+  <div class="kv"><span class="key">usage</span>.input_tokens / .output_tokens <span class="side">… 使ったトークン数（料金の元）</span></div>
+</div>
+
+<table>
+  <tr><th>コンテンツブロックの type</th><th>出てくる条件（リクエストで決まる）</th><th>実際に出すか</th></tr>
+  <tr><td><code>text</code></td><td>いつでも</td><td>モデルが書く</td></tr>
+  <tr><td><code>thinking</code></td><td>思考がオン（Haiku 5.5 は既定でオン）</td><td>モデルが「考える必要があるか」を判断</td></tr>
+  <tr><td><code>tool_use</code>（段階5）</td><td><code>tools</code> を渡したときだけ</td><td>モデルが「ツールを使うか」を判断</td></tr>
+</table>
+
+<div class="warn">
+  何が・何個・どの順で入るかは実行するまで分かりません。<code>response.content[0].text</code> のように<b>決めつけて読まず</b>、<code>for block in response.content:</code> で回して <code>block.type</code> を確かめてから読みます。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s5"><span class="no">5</span>ストリーミングとは（段階3）</h2>
+
+<div class="timeline">
+  <div class="tl-row">
+    <div class="tl-label">create()<br><span class="side">まとめて受け取る</span></div>
+    <div class="tl-bar">
+      <div class="wait" style="flex:8">生成中…（画面には何も出ない）</div>
+      <div class="all" style="flex:2">全部いっきに表示</div>
+    </div>
+  </div>
+  <div class="tl-row">
+    <div class="tl-label">stream()<br><span class="side">少しずつ受け取る</span></div>
+    <div class="tl-bar">
+      <div class="wait" style="flex:1"></div>
+      <div class="chunk" style="flex:1">正解</div>
+      <div class="chunk" style="flex:1">は[0]</div>
+      <div class="chunk" style="flex:1">です。</div>
+      <div class="chunk" style="flex:1">Agent</div>
+      <div class="chunk" style="flex:1">SDKは</div>
+      <div class="chunk" style="flex:1">社内の</div>
+      <div class="chunk" style="flex:1">…</div>
+      <div class="chunk" style="flex:1">…</div>
+      <div class="chunk" style="flex:1">…</div>
+    </div>
+  </div>
+</div>
+
+<p>ストリーミングでは、返事が<b>イベント</b>という小さな知らせに分かれて届きます。最後に <code>stream.get_final_message()</code> を呼ぶと、届いた差分を組み立てた <b><code>create()</code> と同じ形の response</b> が手に入ります。</p>
+
+<!-- ============================================================ -->
+<h2 id="s6"><span class="no">6</span>イベントの流れ</h2>
+
+<p>4章の「コンテンツブロックのリスト」が、ブロックごとに<b>始まり → 差分（何回も）→ 終わり</b>に分かれて届きます。</p>
+
+<div class="events">
+  <div class="h">event.type（イベントの種類）</div>
+  <div class="h">中に入っている主な情報</div>
+
+  <div class="ev m">message_start</div>
+  <div class="ex m">返事の始まり。<span class="kv">event.message.usage.input_tokens</span>（入力トークン数）</div>
+
+  <div class="group-label t">コンテンツブロック① thinking（思考）</div>
+  <div class="ev t">content_block_start</div>
+  <div class="ex t"><span class="kv">event.content_block.type = "thinking"</span> … 「思考のブロックが始まった」</div>
+  <div class="ev t">content_block_delta</div>
+  <div class="ex t"><span class="kv">event.delta.type = "thinking_delta"</span>、<span class="kv">event.delta.thinking = "まず…"</span></div>
+  <div class="ev t">content_block_delta</div>
+  <div class="ex t">（続きの差分。何回も届く）</div>
+  <div class="ev t">content_block_stop</div>
+  <div class="ex t">「このブロックは終わり」</div>
+
+  <div class="ev p">ping</div>
+  <div class="ex">接続を保つための知らせ。途中にいくつ入ってもよい（中身は無視してよい）</div>
+
+  <div class="group-label x">コンテンツブロック② text（本文）</div>
+  <div class="ev x">content_block_start</div>
+  <div class="ex x"><span class="kv">event.content_block.type = "text"</span> … 「本文のブロックが始まった」</div>
+  <div class="ev x">content_block_delta</div>
+  <div class="ex x"><span class="kv">event.delta.type = "text_delta"</span>、<span class="kv">event.delta.text = "正解は"</span></div>
+  <div class="ev x">content_block_delta</div>
+  <div class="ex x"><span class="kv">event.delta.text = "[0]です"</span>（続きの差分。何回も届く）</div>
+  <div class="ev x">content_block_stop</div>
+  <div class="ex x">「このブロックは終わり」</div>
+
+  <div class="ev m">message_delta</div>
+  <div class="ex m"><span class="kv">event.delta.stop_reason</span>、<span class="kv">event.usage.output_tokens</span>（その時点までの出力トークンの<b>累計</b>）</div>
+  <div class="ev m">message_stop</div>
+  <div class="ex m">返事の終わり</div>
+</div>
+
+<div class="card">
+  <b>流れを知っていると気づけること</b>
+  <ul>
+    <li><code>content_block_delta</code> は thinking にも text にも届く → 種類を見分けずに表示すると、<b>思考が本文に混ざる</b></li>
+    <li><code>message_delta</code> の usage は<b>累計</b> → 複数回届いたときに足し合わせると多く数えてしまう</li>
+    <li><code>ping</code> のような知らない種類のイベントが来ることがある → 来たら例外、という作りだと途中で止まる</li>
+    <li>HTTP 200 で始まった後でも <code>error</code> イベントが届くことがある → 読み飛ばすと、途中で切れた返事を完成品として扱ってしまう</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s7"><span class="no">7</span>3つの「type」を区別する</h2>
+
+<p>ここが一番混乱しやすいところです。<b>「type」という名前のものが3つ</b>あり、それぞれ答えてくれる質問が違います。</p>
+
+<div class="types">
+  <div class="type-card tc-e">
+    <h4>event.type</h4>
+    <div class="q">「今、何が起きた？」</div>
+    イベントの種類
+    <ul>
+      <li>message_start</li>
+      <li>content_block_start</li>
+      <li>content_block_delta</li>
+      <li>content_block_stop</li>
+      <li>message_delta / message_stop</li>
+    </ul>
+    <div class="side">すべてのイベントにある</div>
+  </div>
+  <div class="type-card tc-b">
+    <h4>event.content_block.type</h4>
+    <div class="q">「何のブロックが始まった？」</div>
+    コンテンツブロックの種類
+    <ul>
+      <li>thinking</li>
+      <li>text</li>
+      <li>（段階5）tool_use</li>
+    </ul>
+    <div class="side">content_block_start のときだけある</div>
+  </div>
+  <div class="type-card tc-d">
+    <h4>event.delta.type</h4>
+    <div class="q">「何の差分が届いた？」</div>
+    差分の種類
+    <ul>
+      <li>thinking_delta → <code>.thinking</code></li>
+      <li>text_delta → <code>.text</code></li>
+      <li>（段階5）input_json_delta</li>
+    </ul>
+    <div class="side">content_block_delta のときだけある</div>
+  </div>
+</div>
+
+<div class="note">
+  <code>event.type</code> だけでは、思考の差分か本文の差分かは<b>分かりません</b>（どちらも <code>content_block_delta</code>）。だから「① まず差分のイベントか？ → ② 次に何の差分か？」と<b>2段階</b>で見分けます。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s8"><span class="no">8</span>コードとの対応</h2>
+
+<h3>やり方A：SDK の便利な機能に任せる（ステップ1）</h3>
+<pre><span class="k">with</span> client.messages.<span class="hl-e">stream</span>(model=MODEL, max_tokens=<span class="s">2000</span>,
+                            system=SYSTEM_PROMPT, messages=messages) <span class="k">as</span> stream:
+    <span class="k">for</span> text <span class="k">in</span> stream.text_stream:             <span class="c"># 本文（text_delta）の差分だけを取り出してくれる</span>
+        print(text, end=<span class="s">""</span>, flush=<span class="k">True</span>)        <span class="c"># 改行せず、すぐ画面に出す</span>
+    response = stream.get_final_message()       <span class="c"># create() と同じ形の response を組み立てる</span></pre>
+
+<h3>やり方B：イベントを自分で見分ける（ステップ2）</h3>
+<pre><span class="k">with</span> client.messages.stream(..., thinking={<span class="s">"type"</span>: <span class="s">"adaptive"</span>, <span class="s">"display"</span>: <span class="s">"summarized"</span>}) <span class="k">as</span> stream:
+    <span class="k">for</span> event <span class="k">in</span> stream:                                <span class="c"># すべてのイベントが順に届く</span>
+        <span class="k">if</span> <span class="hl-e">event.type</span> == <span class="s">"content_block_start"</span>:          <span class="c"># ブロックの始まり（1ブロックに1回）</span>
+            <span class="k">if</span> event.content_block.type == <span class="s">"thinking"</span>:
+                print(<span class="s">"\n[思考] "</span>, end=<span class="s">""</span>)                    <span class="c"># 見出しはここで1回だけ出す</span>
+            <span class="k">elif</span> event.content_block.type == <span class="s">"text"</span>:
+                print(<span class="s">"\n[本文] "</span>, end=<span class="s">""</span>)
+        <span class="k">elif</span> <span class="hl-e">event.type</span> == <span class="s">"content_block_delta"</span>:        <span class="c"># ① 差分のイベントか？</span>
+            <span class="k">if</span> event.delta.type == <span class="s">"<span class="hl-t">thinking_delta</span>"</span>:   <span class="c"># ② 思考の差分か？</span>
+                print(event.delta.thinking, end=<span class="s">""</span>, flush=<span class="k">True</span>)
+            <span class="k">elif</span> event.delta.type == <span class="s">"<span class="hl-x">text_delta</span>"</span>:     <span class="c"># ② 本文の差分か？</span>
+                print(event.delta.text, end=<span class="s">""</span>, flush=<span class="k">True</span>)
+        <span class="c"># それ以外のイベント（ping なども）は何もしない ＝ 読み飛ばす</span>
+    response = stream.get_final_message()</pre>
+
+<table>
+  <tr><th></th><th>やり方A：text_stream</th><th>やり方B：for event in stream</th></tr>
+  <tr><td>書く量</td><td>少ない</td><td>多い</td></tr>
+  <tr><td>届くもの</td><td>本文の差分（文字列）だけ</td><td>すべてのイベント</td></tr>
+  <tr><td>向いている場面</td><td>本文を表示するだけ</td><td>思考と本文を別の欄に出す、進み具合を出す など</td></tr>
+</table>
+
+<div class="note">
+  <code>thinking</code> の <code>display</code> の既定値は <code>"omitted"</code>（思考の中身は空で届く）。思考の要約を見たいときだけ <code>"summarized"</code> を指定します。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s9"><span class="no">9</span>「ブロック」という言葉の2つの意味</h2>
+
+<table>
+  <tr><th>呼び方</th><th>意味</th><th>例</th></tr>
+  <tr>
+    <td><b>コンテンツブロック</b><br>（API の用語）</td>
+    <td>返事の <code>content</code> リストに入っている1つ1つの部品</td>
+    <td>thinking のブロック、text のブロック。イベント名の <code>content_block_〇〇</code></td>
+  </tr>
+  <tr>
+    <td><b>〇〇文の中</b><br>（Python の用語）</td>
+    <td>字下げでまとまったコードの範囲（Rust の <code>{ }</code> の中）</td>
+    <td><code>with</code> 文の中、<code>for</code> 文の中</td>
+  </tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="s10"><span class="no">10</span>用語集</h2>
+
+<h3>Claude API の用語</h3>
+<table>
+  <tr><th>用語</th><th>意味</th></tr>
+  <tr><td>Messages API</td><td>Claude に話しかけて返事をもらう API（<code>POST /v1/messages</code>）。今回使っているのはこれ</td></tr>
+  <tr><td>client</td><td>API と通信する窓口のオブジェクト。<code>anthropic.Anthropic()</code> で作る。環境変数 <code>ANTHROPIC_API_KEY</code> を自動で読む</td></tr>
+  <tr><td>SDK</td><td>API を使いやすくするライブラリ。今回は <code>anthropic</code> パッケージ</td></tr>
+  <tr><td>model</td><td>使うモデルの名前。今回は <code>claude-haiku-5-5</code>（安い・速い）</td></tr>
+  <tr><td>system（システムプロンプト）</td><td>会話全体の決まりごと。messages とは別の引数で毎回送る</td></tr>
+  <tr><td>messages</td><td>会話の記録のリスト。<code>{"role", "content"}</code> の dict を古い順に並べる</td></tr>
+  <tr><td>role</td><td>発言者。<code>"user"</code>（利用者）か <code>"assistant"</code>（Claude）</td></tr>
+  <tr><td>content</td><td>発言の中身。文字列か、コンテンツブロックのリスト</td></tr>
+  <tr><td>コンテンツブロック</td><td>返事を構成する部品。<code>thinking</code>・<code>text</code>・（段階5）<code>tool_use</code> など</td></tr>
+  <tr><td>thinking（思考）</td><td>モデルが答える前に考える過程。Haiku 5.5 は既定でオン（adaptive＝必要に応じて考える）</td></tr>
+  <tr><td>トークン</td><td>モデルが文章を数える単位。料金は入力・出力のトークン数で決まる</td></tr>
+  <tr><td>max_tokens</td><td>出力トークンの上限。達すると途中で打ち切られ、<code>stop_reason</code> が <code>"max_tokens"</code> になる</td></tr>
+  <tr><td>stop_reason</td><td>返事が止まった理由。<code>end_turn</code>（言い終えた）、<code>max_tokens</code>（上限で切れた）など</td></tr>
+  <tr><td>usage</td><td>使ったトークン数（<code>input_tokens</code>・<code>output_tokens</code>）</td></tr>
+  <tr><td>ステートレス</td><td>API が前回のやり取りを覚えていないこと。会話を続けるには履歴を毎回送る</td></tr>
+  <tr><td>ストリーミング</td><td>返事を生成した端から少しずつ受け取る方式</td></tr>
+  <tr><td>イベント</td><td>ストリーミングで届く小さな知らせ。<code>event.type</code> で種類が分かる</td></tr>
+  <tr><td>delta（差分）</td><td>前回から増えた分。<code>content_block_delta</code> で少しずつ届く</td></tr>
+  <tr><td>400 invalid_request_error</td><td>送ったリクエストの形が間違っている。送り直しても直らない（コードを直す）</td></tr>
+  <tr><td>グラウンディング</td><td>渡した資料（今回は公式の解説）に基づいて答えさせること。間違いを減らす</td></tr>
+</table>
+
+<h3>Python の用語（Rust との対応つき）</h3>
+<table>
+  <tr><th>Python</th><th>意味</th><th>Rust でいうと</th></tr>
+  <tr><td>list <code>[ ]</code></td><td>順番のある入れ物。<code>append</code> で後ろに追加</td><td><code>Vec</code>／<code>push</code></td></tr>
+  <tr><td>dict <code>{ }</code></td><td>キーと値のペアの入れ物。<code>d["key"]</code> で取り出す</td><td><code>HashMap</code></td></tr>
+  <tr><td>None</td><td>「何もない」値。<code>return</code> のない関数はこれを返す</td><td><code>()</code> や <code>None</code> に近い</td></tr>
+  <tr><td>def</td><td>関数の定義。定義しただけでは実行されない</td><td><code>fn</code></td></tr>
+  <tr><td>with 文</td><td>ブロックを抜けると自動で後片付け（ファイルや接続を閉じる）</td><td>スコープを抜けると Drop</td></tr>
+  <tr><td>f"..."</td><td>文字列に値を埋め込む</td><td><code>format!</code></td></tr>
+  <tr><td>"\n".join(list)</td><td>リストの文字列を改行でつなぐ</td><td><code>list.join("\n")</code></td></tr>
+  <tr><td>キーワード引数</td><td><code>model=MODEL</code> のように名前で渡す引数</td><td>（構造体のフィールド指定に近い）</td></tr>
+  <tr><td>print(..., end="", flush=True)</td><td>改行せず、すぐに画面へ出す</td><td><code>print!</code>＋<code>flush()</code></td></tr>
+  <tr><td>字下げ</td><td>コードのまとまりを表す（必須）</td><td><code>{ }</code></td></tr>
+</table>
+
+</main>
+</body>
+</html>

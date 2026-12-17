@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>リクエスト（messages.create の引数）一覧表</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #3f7fbf; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #3f7fbf; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #e8f0f8; }
+  tr.req td { background: #fff8e6; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .tag { display: inline-block; background: #c96442; color: #fff; font-size: 12px; padding: 0 6px; border-radius: 3px; }
+  .muted { color: #888; }
+</style>
+</head>
+<body>
+
+<h1>リクエスト（messages.create の引数）一覧表</h1>
+<p><code>client.messages.create(...)</code>（<code>stream(...)</code>、<code>parse(...)</code>、<code>count_tokens(...)</code> もほぼ同じ）に<b>渡すもの</b>をまとめました。<br>
+返ってくるもの（response）は <code>response一覧表.html</code> を見てください。</p>
+<p class="muted">確認元：インストール済みの SDK（anthropic 2.19.0）の <code>.venv/Lib/site-packages/anthropic/types/</code> にある <code>message_create_params.py</code>、<code>text_block_param.py</code>、<code>tool_param.py</code>、<code>tool_result_block_param.py</code>、<code>cache_control_ephemeral_param.py</code>、<code>tool_choice_auto_param.py</code>、<code>thinking_config_adaptive_param.py</code>、<code>output_config_param.py</code></p>
+
+<h2>0. 全体の形（入れ子のイメージ）</h2>
+<pre>client.messages.create(
+├─ model       "claude-haiku-5-5"              ← 必須
+├─ max_tokens  4000                            ← 必須（count_tokens では不要）
+├─ messages    [ メッセージ, メッセージ, ... ]   ← 必須。会話の履歴（→ 2章）
+│    └─ { "role": "user" / "assistant",
+│         "content": 文字列 または [ ブロック, ... ] }
+├─ system      文字列 または [ textブロック, ... ]   ← 指示・前提（→ 3章）
+├─ tools       [ ツールの定義, ... ]                ← 段階5（→ 4章）
+├─ tool_choice { "type": "auto", ... }             ← ツールの使い方の指定（→ 5章）
+├─ thinking    { "type": "adaptive", "display": "summarized" }  ← 段階3（→ 6章）
+├─ output_config { "effort": "medium", "format": ... }          ← （→ 6章）
+├─ cache_control { "type": "ephemeral" }           ← 段階6（→ 7章）
+└─ stop_sequences [ "文字列", ... ]
+)</pre>
+<div class="note"><b>送る順番＝キャッシュの順番</b>：API の中では <code>tools</code> → <code>system</code> → <code>messages</code> の順に並べて扱われます。キャッシュは「先頭から同じ部分」なので、<b>変わらないもの（tools、system）が先、毎回変わるもの（messages の最後の質問）が後</b>になります。</div>
+
+<h2>1. トップレベルの引数</h2>
+<table>
+  <tr><th>引数</th><th>型</th><th>中身</th><th>あなたのコードでの使い方</th></tr>
+  <tr class="req"><td><code>model</code> <span class="tag">必須</span></td><td>str</td><td>使うモデルの ID</td><td><code>model=MODEL</code>（<code>"claude-haiku-5-5"</code>）</td></tr>
+  <tr class="req"><td><code>max_tokens</code> <span class="tag">必須</span></td><td>int</td><td>出力の上限（thinking を含む）。超えると <code>stop_reason="max_tokens"</code> で途中で切れる</td><td>explain.py：8000、coach.py：4000</td></tr>
+  <tr class="req"><td><code>messages</code> <span class="tag">必須</span></td><td>list[メッセージ]</td><td>会話の履歴。<b>毎回すべて送る</b>（API はステートレス）</td><td>全部のファイルで使用</td></tr>
+  <tr><td><code>system</code></td><td>str または list[textブロック]</td><td>Claude への指示・前提。<b>role ではなく別の引数</b></td><td><code>system=SYSTEM_PROMPT</code>／cache_coach.py ではブロックのリスト</td></tr>
+  <tr><td><code>tools</code></td><td>list[ツールの定義]</td><td>Claude が使ってよいツール</td><td>coach.py の <code>TOOLS</code></td></tr>
+  <tr><td><code>tool_choice</code></td><td>dict</td><td>ツールを使うかどうかの指定</td><td class="muted">使っていない（既定は auto）</td></tr>
+  <tr><td><code>thinking</code></td><td>dict</td><td>考える過程（thinking）の設定</td><td>explain.py：<code>{"type": "adaptive", "display": "summarized"}</code></td></tr>
+  <tr><td><code>output_config</code></td><td>dict</td><td><code>effort</code>（どれだけ考えるか）や <code>format</code>（出力の JSON スキーマ）</td><td class="muted">使っていない（Haiku 5.5 の effort の既定は medium）</td></tr>
+  <tr><td><code>cache_control</code></td><td>dict</td><td>リクエスト全体に付ける自動キャッシュ（最後のブロックまでをキャッシュ）</td><td class="muted">段階6で使う可能性あり</td></tr>
+  <tr><td><code>stop_sequences</code></td><td>list[str]</td><td>この文字列が出たら止める</td><td class="muted">使っていない</td></tr>
+  <tr><td><code>metadata</code>、<code>service_tier</code>、<code>speed</code>、<code>inference_geo</code> など</td><td></td><td>利用者の識別、処理の枠、速さ、処理する地域など</td><td class="muted">今は気にしなくてよい</td></tr>
+</table>
+
+<h3>メソッドによる違い</h3>
+<table>
+  <tr><th>メソッド</th><th>違い</th></tr>
+  <tr><td><code>messages.create(...)</code></td><td>基本。全部返ってきてから response を受け取る</td></tr>
+  <tr><td><code>messages.stream(...)</code></td><td>引数は同じ。<code>with</code> で使い、届いた順に読める（段階3）</td></tr>
+  <tr><td><code>messages.parse(...)</code></td><td>引数は同じ＋ <code>output_format=Pydanticのクラス</code>。結果は <code>response.parsed_output</code>（段階4の quiz.py）</td></tr>
+  <tr><td><code>messages.count_tokens(...)</code></td><td><code>max_tokens</code> は不要。Claude は回答せず、<b>入力のトークン数だけ</b>を無料で返す（段階6）</td></tr>
+</table>
+
+<h2>2. messages の中身</h2>
+<p>messages は<b>メッセージのリスト</b>、メッセージは <b>role ＋ content</b>、content は<b>文字列</b>または<b>ブロックのリスト</b>です。</p>
+<table>
+  <tr><th>キー</th><th>値</th><th>説明</th></tr>
+  <tr><td><code>role</code></td><td><code>"user"</code> または <code>"assistant"</code></td><td>だれの発言か。<b><code>"tool"</code> という role はない</b>。最初のメッセージは user</td></tr>
+  <tr><td><code>content</code></td><td>str または list[ブロック]</td><td>文字列なら text ブロック1つと同じ意味</td></tr>
+</table>
+
+<h3>content に入れるブロック</h3>
+<table>
+  <tr><th>ブロックの type</th><th>だれの発言に入れるか</th><th>キー</th><th>使った場所</th></tr>
+  <tr><td><code>"text"</code></td><td>user／assistant</td><td><code>text</code>、（<code>cache_control</code>）</td><td>ふつうの質問</td></tr>
+  <tr><td><code>"tool_result"</code></td><td><b>user</b></td><td><code>tool_use_id</code>（必須：どの依頼への結果か）<br><code>content</code>（結果の文字列）<br><code>is_error</code>（失敗したとき True）</td><td>coach.py の <code>run_tool</code></td></tr>
+  <tr><td><code>"image"</code>、<code>"document"</code></td><td>user</td><td><code>source</code>（画像や PDF のデータ）</td><td class="muted">使っていない</td></tr>
+  <tr><td>thinking／text／tool_use</td><td><b>assistant</b></td><td>前回の <code>response.content</code> を<b>そのまま</b>入れる</td><td><code>{"role": "assistant", "content": response.content}</code></td></tr>
+</table>
+
+<div class="warn"><b>ツールのループの決まり（段階5の問題で出たもの）</b>
+<ul>
+  <li>Claude の返事は <code>response.content</code> を<b>そのまま</b> assistant に入れる（本文の文字列だけにしない）……問題47</li>
+  <li>tool_result は <b>user</b> のメッセージに入れ、<b>content の先頭</b>に置く。前に text を置くと400……問題41</li>
+  <li>並列で呼ばれた tool_result は<b>1つの user のメッセージにまとめる</b>……問題1</li>
+  <li>すべての tool_use に、対応する tool_result を<b>1つずつ</b>返す。失敗しても <code>is_error: True</code> で返す……問題61</li>
+</ul></div>
+
+<h3>例：ツールを1回使ったときの messages</h3>
+<pre>messages = [
+    {"role": "user",      "content": "問題3を説明して"},
+    {"role": "assistant", "content": response.content},   # [text, tool_use(id="toolu_A")]
+    {"role": "user",      "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_A", "content": "...問題3の中身..."},
+    ]},
+]</pre>
+
+<h2>3. system</h2>
+<table>
+  <tr><th>書き方</th><th>例</th><th>いつ使うか</th></tr>
+  <tr><td>文字列</td><td><code>system="あなたはCCDV-Fの学習コーチです。"</code></td><td>ふつうはこれで十分</td></tr>
+  <tr><td>textブロックのリスト</td><td><pre style="margin:0">system=[
+    {"type": "text", "text": "指示の文"},
+    {"type": "text", "text": 問題のJSON,
+     "cache_control": {"type": "ephemeral"}},
+]</pre></td><td><b>cache_control を付けたいとき</b>（印はブロックに付けるので、リストにする必要がある）</td></tr>
+</table>
+
+<h2>4. tools（ツールの定義）</h2>
+<table>
+  <tr><th>キー</th><th>型</th><th>中身</th></tr>
+  <tr class="req"><td><code>name</code> <span class="tag">必須</span></td><td>str</td><td>ツールの名前。tool_use の <code>.name</code> に入って返ってくる</td></tr>
+  <tr><td><code>description</code></td><td>str</td><td>いつ、何のために使うかの説明。Claude はこれを読んで使うかどうかを決める</td></tr>
+  <tr class="req"><td><code>input_schema</code> <span class="tag">必須</span></td><td>dict（JSON スキーマ）</td><td><code>{"type": "object", "properties": {...}, "required": [...]}</code>。tool_use の <code>.input</code> の形になる</td></tr>
+  <tr><td><code>strict</code></td><td>bool</td><td>True にすると、<code>.input</code> がスキーマどおりになることが保証される</td></tr>
+  <tr><td><code>cache_control</code></td><td>dict</td><td>ツールの定義をキャッシュしたいときの印</td></tr>
+</table>
+
+<h2>5. tool_choice</h2>
+<table>
+  <tr><th>値</th><th>意味</th></tr>
+  <tr><td><code>{"type": "auto"}</code></td><td>使うかどうかは Claude が決める（<b>既定</b>）</td></tr>
+  <tr><td><code>{"type": "any"}</code></td><td>どれか1つは必ず使わせる</td></tr>
+  <tr><td><code>{"type": "tool", "name": "..."}</code></td><td>指定したツールを必ず使わせる</td></tr>
+  <tr><td><code>{"type": "none"}</code></td><td>ツールを使わせない</td></tr>
+  <tr><td><code>"disable_parallel_tool_use": True</code></td><td>auto などに付けると、<b>1回の返事で呼べるツールが1つまで</b>になる（既定は False＝並列で呼べる）……問題31</td></tr>
+</table>
+<div class="warn">Opus 5.5 や Sonnet 5.5 などの一部の新しいモデルでは、<code>any</code> と <code>tool</code>（ツールの強制）は <b>400 エラー</b>になります。モデルごとの違いは、使う前に公式ドキュメントで確かめてください。</div>
+
+<h2>6. thinking と output_config</h2>
+<table>
+  <tr><th>引数</th><th>値</th><th>説明</th></tr>
+  <tr><td><code>thinking</code></td><td><code>{"type": "adaptive"}</code></td><td>考えるかどうか、どれだけ考えるかを Claude が決める。Haiku 5.5 では既定でオン</td></tr>
+  <tr><td></td><td><code>"display": "summarized"</code> ／ <code>"omitted"</code></td><td>thinking の中身を要約で返すか、空で返すか（既定は omitted）。<b>考える量や料金は変わらない</b></td></tr>
+  <tr><td><code>output_config</code></td><td><code>{"effort": "low" ～ "max"}</code></td><td>どれだけ丁寧に考えるか。Haiku 5.5 の既定は medium</td></tr>
+  <tr><td></td><td><code>{"format": {...}}</code></td><td>出力を JSON スキーマどおりにする（構造化出力）。parse を使うと SDK が作ってくれる</td></tr>
+</table>
+<div class="warn">古い書き方の <code>thinking={"type": "enabled", "budget_tokens": N}</code> は、Haiku 5.5 などの新しいモデルでは 400 エラーになります。</div>
+
+<h2>7. cache_control（段階6）</h2>
+<table>
+  <tr><th>付ける場所</th><th>書き方</th><th>キャッシュされる範囲</th></tr>
+  <tr><td>ブロック（system の text、tools の定義、messages の中のブロック）</td><td><code>"cache_control": {"type": "ephemeral"}</code></td><td>リクエストの<b>先頭から、そのブロックまで</b></td></tr>
+  <tr><td>トップレベル（create の引数）</td><td><code>cache_control={"type": "ephemeral"}</code></td><td>最後のブロックまで（自動）</td></tr>
+  <tr><td>期限を1時間にする</td><td><code>{"type": "ephemeral", "ttl": "1h"}</code></td><td>既定は <code>"5m"</code>（5分）</td></tr>
+</table>
+<ul>
+  <li>印は1つのリクエストで<b>4つまで</b>付けられます。</li>
+  <li>短すぎる部分はキャッシュされません（Haiku 5.5 の最小は 512 トークン）。エラーにはならず、<code>cache_creation_input_tokens</code> が 0 になるだけです。</li>
+  <li>結果は response の <code>usage.cache_creation_input_tokens</code>（書き込み）と <code>usage.cache_read_input_tokens</code>（読み込み）で確かめます。</li>
+</ul>
+
+<h2>8. リクエストとレスポンスの対応</h2>
+<table>
+  <tr><th>リクエストで渡したもの</th><th>レスポンスのどこに影響するか</th></tr>
+  <tr><td><code>max_tokens</code></td><td>超えると <code>stop_reason == "max_tokens"</code></td></tr>
+  <tr><td><code>tools</code></td><td><code>content</code> に tool_use のブロック、<code>stop_reason == "tool_use"</code></td></tr>
+  <tr><td><code>thinking</code></td><td><code>content</code> に thinking のブロック</td></tr>
+  <tr><td><code>stop_sequences</code></td><td><code>stop_reason == "stop_sequence"</code> と <code>stop_sequence</code></td></tr>
+  <tr><td><code>cache_control</code></td><td><code>usage.cache_creation_input_tokens</code>、<code>usage.cache_read_input_tokens</code></td></tr>
+  <tr><td>レスポンスの <code>content</code></td><td>次のリクエストの <code>messages</code> に、assistant の発言として<b>そのまま</b>入れる</td></tr>
+</table>
+
+</body>
+</html>

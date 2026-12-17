@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Agent SDK リクエスト（query と ClaudeAgentOptions）一覧表</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #5a8f3c; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #5a8f3c; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #eaf3e4; }
+  tr.key td { background: #fff8e6; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .muted { color: #888; }
+</style>
+</head>
+<body>
+
+<h1>Agent SDK リクエスト（query と ClaudeAgentOptions）一覧表</h1>
+<p>Agent SDK に<b>渡すもの</b>をまとめました。返ってくるものは <code>AgentSDK_response一覧表.html</code> を見てください。<br>
+Messages API のリクエスト（<code>request一覧表.html</code>）との対応も書いています。</p>
+<p class="muted">確認元：インストール済みの claude-agent-sdk 0.2.193 の <code>.venv/Lib/site-packages/claude_agent_sdk/types.py</code>（ClaudeAgentOptions、AgentDefinition、HookMatcher、PermissionResultAllow／Deny、CanUseTool）と <code>client.py</code>（ClaudeSDKClient）、および公式ドキュメント https://code.claude.com/docs/en/agent-sdk/python 、/permissions</p>
+
+<h2>0. 全体の形</h2>
+<pre>query(
+├─ prompt    "依頼の文"                 ← Messages API の messages にあたる（ただし最初の1つだけ）
+└─ options   ClaudeAgentOptions(
+     ├─ model / system_prompt / effort / thinking      ← Claude の設定（Messages API と同じ考え方）
+     ├─ tools / allowed_tools / disallowed_tools       ← どのツールを使えるか・自動で許可するか
+     ├─ permission_mode / can_use_tool / hooks         ← 許可の判定
+     ├─ max_turns / max_budget_usd                     ← 上限
+     ├─ mcp_servers / agents                           ← 自作のツール・サブエージェント
+     ├─ resume / continue_conversation / fork_session  ← セッションの続き
+     └─ cwd / add_dirs / setting_sources / env         ← 動く場所・読み込む設定
+   )
+)</pre>
+<div class="note"><b>Messages API との大きな違い</b>：Messages API では毎回 <code>messages</code>（会話の履歴すべて）を送りました。Agent SDK では<b>依頼の文（prompt）だけ</b>を渡します。会話の履歴は SDK（中の Claude Code）が管理します。</div>
+
+<h2>1. query() の引数</h2>
+<table>
+  <tr><th>引数</th><th>型</th><th>中身</th></tr>
+  <tr class="key"><td><code>prompt</code></td><td>str（など）</td><td>エージェントへの依頼の文</td></tr>
+  <tr class="key"><td><code>options</code></td><td>ClaudeAgentOptions</td><td>すべての設定（→ 2章以降）</td></tr>
+</table>
+<p>使い方：<code>async for message in query(prompt=..., options=...):</code>（届くメッセージは response の一覧表を参照）</p>
+
+<h2>2. Claude の設定</h2>
+<table>
+  <tr><th>項目</th><th>型（既定）</th><th>中身</th><th>Messages API でいうと</th></tr>
+  <tr><td><code>model</code></td><td>str（None）</td><td>使うモデル</td><td><code>model</code></td></tr>
+  <tr><td><code>fallback_model</code></td><td>str（None）</td><td>メインのモデルが使えないときの予備</td><td>—</td></tr>
+  <tr><td><code>system_prompt</code></td><td>str またはプリセット（None）</td><td>指示の文</td><td><code>system</code></td></tr>
+  <tr><td><code>effort</code></td><td>"low"〜"max"（None）</td><td>どれだけ丁寧に考えるか</td><td><code>output_config.effort</code></td></tr>
+  <tr><td><code>thinking</code></td><td>設定（None）</td><td>thinking の設定</td><td><code>thinking</code></td></tr>
+  <tr><td><code>output_format</code></td><td>dict（None）</td><td>最後の答えを JSON スキーマどおりにする。結果は ResultMessage の <code>structured_output</code></td><td><code>output_config.format</code></td></tr>
+</table>
+
+<h2>3. ツールの設定</h2>
+<table>
+  <tr><th>項目</th><th>型（既定）</th><th>中身</th></tr>
+  <tr><td><code>tools</code></td><td>list[str] など（None）</td><td>使える組み込みツール<b>そのもの</b>を絞る</td></tr>
+  <tr class="key"><td><code>allowed_tools</code></td><td>list[str]（空）</td><td><b>確認なしで自動で許可する</b>ツール。<b>このリストだけに絞るものではない</b></td></tr>
+  <tr class="key"><td><code>disallowed_tools</code></td><td>list[str]（空）</td><td>拒否するツール。<code>"Bash"</code> はツールごと、<code>"Bash(rm *)"</code> は当てはまる呼び出しだけを拒否</td></tr>
+  <tr><td><code>mcp_servers</code></td><td>dict（空）</td><td>自作のツール（<code>create_sdk_mcp_server</code>）や外部の MCP サーバー。ツール名は <code>mcp__サーバー名__ツール名</code></td></tr>
+  <tr><td><code>agents</code></td><td>dict[str, AgentDefinition]（None）</td><td>サブエージェント（→ 6章）</td></tr>
+  <tr><td><code>skills</code></td><td>list[str] または "all"（None）</td><td>使うスキル</td></tr>
+</table>
+<div class="note">Messages API の <code>tools</code>（JSON スキーマのリスト）にあたるのは、Agent SDK では「組み込みのツール」＋「<code>mcp_servers</code> でつなぐ自作のツール」です。<code>tool_choice</code> にあたる項目はありません。</div>
+
+<h2>4. 許可の判定</h2>
+<table>
+  <tr><th>項目</th><th>型（既定）</th><th>中身</th></tr>
+  <tr class="key"><td><code>permission_mode</code></td><td>（None）</td><td><code>"default"</code>、<code>"acceptEdits"</code>（ファイルの編集を自動で許可）、<code>"plan"</code>（計画だけ）、<code>"dontAsk"</code>、<code>"bypassPermissions"</code>（確認をすべて飛ばす）、<code>"auto"</code></td></tr>
+  <tr class="key"><td><code>can_use_tool</code></td><td>関数（None）</td><td>許可するかどうかを自分の関数で決める（下の表）</td></tr>
+  <tr><td><code>hooks</code></td><td>dict[イベント名, list[HookMatcher]]（None）</td><td>決まったタイミングで自分の関数を呼ぶ（下の表）</td></tr>
+</table>
+
+<h3>can_use_tool に渡す関数の形</h3>
+<pre>async def check_tool_permission(tool_name: str, tool_input: dict, context: ToolPermissionContext):
+    if ...:
+        return PermissionResultAllow()                      # 許可（updated_input で入力を書き換えることもできる）
+    return PermissionResultDeny(message="理由")              # 拒否（interrupt=True で止めることもできる）</pre>
+
+<h3>hooks の形</h3>
+<table>
+  <tr><th>部品</th><th>中身</th></tr>
+  <tr><td>イベント名（dict のキー）</td><td><code>"PreToolUse"</code>（ツールの前）、<code>"PostToolUse"</code>（ツールの後）、<code>"PostToolUseFailure"</code>、<code>"UserPromptSubmit"</code>、<code>"Stop"</code>、<code>"SubagentStart"</code>、<code>"SubagentStop"</code>、<code>"PreCompact"</code>、<code>"Notification"</code>、<code>"PermissionRequest"</code></td></tr>
+  <tr><td><code>HookMatcher</code></td><td><code>matcher</code>（どのツールに対してか。例 <code>"Write"</code>）、<code>hooks</code>（呼ぶ関数のリスト）、<code>timeout</code>、<code>on_failure</code></td></tr>
+</table>
+<p class="muted">フックの関数の引数と戻り値の詳しい形は、ステップ5で公式ドキュメント（https://code.claude.com/docs/en/agent-sdk/hooks）を確かめてから追記します。</p>
+
+<div class="warn"><b>判定の順番</b>：① フック → ② 拒否のルール（disallowed_tools）→ ③ 確認のルール → ④ permission_mode → ⑤ 許可のルール（allowed_tools）→ ⑥ can_use_tool<br>
+・<code>disallowed_tools</code> は <b>bypassPermissions でも拒否</b>されます。<br>
+・<code>allowed_tools</code> やモードで自動で許可されたツールには、<b>can_use_tool は呼ばれません</b>。</div>
+
+<h2>5. 上限</h2>
+<table>
+  <tr><th>項目</th><th>型（既定）</th><th>中身</th><th>超えたときの ResultMessage.subtype</th></tr>
+  <tr class="key"><td><code>max_turns</code></td><td>int（None＝上限なし）</td><td>往復の回数の上限</td><td><code>"error_max_turns"</code></td></tr>
+  <tr><td><code>max_budget_usd</code></td><td>float（None）</td><td>料金（ドル）の上限</td><td><code>"error_max_budget_usd"</code></td></tr>
+  <tr><td><code>task_budget</code></td><td>（None）</td><td>トークンの目安。Claude がこれを見て、ペースを調整する</td><td>—</td></tr>
+</table>
+<div class="note">Messages API の <code>max_tokens</code> は「1回の返事」の上限でした。<code>max_turns</code> は「ループの往復」の上限です。</div>
+
+<h2>6. サブエージェント（AgentDefinition）</h2>
+<pre>agents={
+    "quiz-maker": AgentDefinition(
+        description="練習問題を作るときに使う",
+        prompt="あなたは問題を作る係です。……",
+        tools=["Read", "Grep"],
+    ),
+}</pre>
+<table>
+  <tr><th>項目</th><th>中身</th></tr>
+  <tr class="key"><td><code>description</code>（必須）</td><td>いつ任せるかの説明。メインのエージェントはこれを読んで決める</td></tr>
+  <tr class="key"><td><code>prompt</code>（必須）</td><td>サブエージェントへの指示</td></tr>
+  <tr><td><code>tools</code>、<code>disallowedTools</code></td><td>使えるツール、使えないツール</td></tr>
+  <tr><td><code>model</code>、<code>effort</code>、<code>maxTurns</code>、<code>permissionMode</code></td><td>サブエージェントごとの設定</td></tr>
+  <tr><td><code>skills</code>、<code>mcpServers</code>、<code>memory</code>、<code>initialPrompt</code>、<code>background</code></td><td>スキル、MCP サーバー、記憶、最初の依頼、裏で動かすか</td></tr>
+</table>
+<div class="warn">項目名は <b>camelCase</b>（<code>disallowedTools</code>、<code>maxTurns</code>）です。snake_case で書くと TypeError になります。</div>
+
+<h2>7. セッション（会話の続き）</h2>
+<table>
+  <tr><th>項目</th><th>型（既定）</th><th>中身</th></tr>
+  <tr class="key"><td><code>resume</code></td><td>str（None）</td><td>指定した <code>session_id</code> のセッションの続きから再開する</td></tr>
+  <tr><td><code>continue_conversation</code></td><td>bool（False）</td><td>直前のセッションの続きから再開する</td></tr>
+  <tr><td><code>fork_session</code></td><td>bool（False）</td><td>resume するとき、元のセッションを残したまま<b>分岐した新しいセッション</b>にする</td></tr>
+  <tr><td><code>session_id</code></td><td>str（None）</td><td>セッションの ID を自分で決める</td></tr>
+</table>
+
+<h2>8. 動く場所と設定</h2>
+<table>
+  <tr><th>項目</th><th>型（既定）</th><th>中身</th></tr>
+  <tr><td><code>cwd</code></td><td>パス（None）</td><td>作業するフォルダ</td></tr>
+  <tr><td><code>add_dirs</code></td><td>list（空）</td><td>追加で触ってよいフォルダ</td></tr>
+  <tr class="key"><td><code>setting_sources</code></td><td>list（None）</td><td>読み込む設定：<code>"user"</code>、<code>"project"</code>、<code>"local"</code>。<b>省くと3つとも読み込む</b>（CLI と同じ）。<code>[]</code> で読み込まない</td></tr>
+  <tr><td><code>settings</code></td><td>str（None）</td><td>設定ファイルを直接指定する</td></tr>
+  <tr><td><code>env</code></td><td>dict（空）</td><td>環境変数</td></tr>
+  <tr><td><code>include_partial_messages</code></td><td>bool（False）</td><td>途中経過のストリーミングのイベントも受け取る</td></tr>
+</table>
+
+<h2>9. ClaudeSDKClient（会話を続けるとき）</h2>
+<pre>async with ClaudeSDKClient(options=options) as client:
+    await client.query("1つ目の質問")
+    async for message in client.receive_response():   # ResultMessage まで受け取る
+        print_message(message)
+    await client.query("2つ目の質問")                   # 同じセッションの続き
+    ...</pre>
+<table>
+  <tr><th>メソッド</th><th>中身</th></tr>
+  <tr><td><code>query(prompt)</code></td><td>依頼を送る</td></tr>
+  <tr><td><code>receive_response()</code></td><td>ResultMessage が届くまで、メッセージを順に受け取る</td></tr>
+  <tr><td><code>receive_messages()</code></td><td>メッセージをずっと受け取り続ける</td></tr>
+  <tr><td><code>interrupt()</code></td><td>途中で止める</td></tr>
+  <tr><td><code>set_permission_mode(mode)</code>、<code>set_model(model)</code></td><td>途中で権限のモードやモデルを変える</td></tr>
+  <tr><td><code>connect()</code>、<code>disconnect()</code></td><td>接続・切断（<code>async with</code> を使えば自動）</td></tr>
+</table>
+
+<h2>10. Messages API のリクエストとの対応</h2>
+<table>
+  <tr><th>Messages API（request一覧表.html）</th><th>Agent SDK</th></tr>
+  <tr><td><code>model</code></td><td><code>model</code></td></tr>
+  <tr><td><code>system</code></td><td><code>system_prompt</code></td></tr>
+  <tr><td><code>messages</code>（毎回すべて）</td><td><code>prompt</code>（依頼だけ）。履歴は SDK が管理。続きは <code>resume</code> や ClaudeSDKClient</td></tr>
+  <tr><td><code>max_tokens</code>（1回の返事の上限）</td><td>なし。代わりに <code>max_turns</code>（往復の上限）、<code>max_budget_usd</code></td></tr>
+  <tr><td><code>tools</code>（自分で JSON スキーマを書く）</td><td>組み込みのツール＋<code>mcp_servers</code>（<code>@tool</code>）</td></tr>
+  <tr><td><code>tool_choice</code></td><td>なし。代わりに <code>allowed_tools</code>、<code>disallowed_tools</code>、<code>permission_mode</code></td></tr>
+  <tr><td><code>thinking</code>、<code>output_config</code></td><td><code>thinking</code>、<code>effort</code>、<code>output_format</code></td></tr>
+  <tr><td>自分で書いたループ（<code>run_agent_turn</code>）</td><td>なし（SDK が回す）</td></tr>
+</table>
+
+</body>
+</html>

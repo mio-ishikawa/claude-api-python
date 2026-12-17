@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Claude Agent SDK まとめ</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #5a8f3c; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #5a8f3c; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #eaf3e4; }
+  tr.key td { background: #fff8e6; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .muted { color: #888; }
+  ol.flow li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+
+<h1>Claude Agent SDK まとめ</h1>
+<p>段階8で使う <b>Claude Agent SDK（Python）</b> の全体像をまとめました。</p>
+<p class="muted">確認元：公式ドキュメント（2026-12-14 に確認）<br>
+quickstart：https://code.claude.com/docs/en/agent-sdk/quickstart<br>
+Python リファレンス：https://code.claude.com/docs/en/agent-sdk/python<br>
+権限：https://code.claude.com/docs/en/agent-sdk/permissions<br>
+自作ツール：https://code.claude.com/docs/en/agent-sdk/custom-tools<br>
+セッション：https://code.claude.com/docs/en/agent-sdk/sessions</p>
+
+<h2>1. 2つの SDK の違い</h2>
+<table>
+  <tr><th></th><th>Claude API の SDK</th><th>Claude Agent SDK</th></tr>
+  <tr><td>パッケージ名</td><td><code>anthropic</code></td><td><code>claude-agent-sdk</code></td></tr>
+  <tr><td>import</td><td><code>import anthropic</code></td><td><code>from claude_agent_sdk import ...</code></td></tr>
+  <tr><td>使った段階</td><td>段階1〜7（explain.py、quiz.py、coach.py、cache_coach.py）</td><td>段階8（agent.py）</td></tr>
+  <tr><td>できること</td><td>Messages API を呼ぶ（1回の呼び出し＝1回の返事）</td><td>エージェントを丸ごと動かす（ループ、ツール、権限）</td></tr>
+  <tr><td>車のたとえ</td><td>マニュアル車（MT）</td><td>オートマ車（AT）</td></tr>
+</table>
+
+<h3>重なり方</h3>
+<pre>あなたの agent.py
+   ↓ 使う
+Claude Agent SDK（claude-agent-sdk）
+   ↓ 中で動かす
+Claude Code の本体（CLI）   ← ループ、Read や Bash などのツール、権限のチェック
+   ↓ 呼ぶ
+Claude API（Messages API）  ← 段階1〜7で anthropic から直接呼んでいたもの</pre>
+<div class="note">Agent SDK の中でも、段階5で自分で書いた「<b>tool_use → ツールを実行 → tool_result → もう一度呼ぶ</b>」のループが回っています。AT になっても、エンジンは同じです。</div>
+<div class="warn">試験の問題文で「<b>Python SDK</b>」とだけ書かれていたら、多くの場合は <code>anthropic</code> のほうです。Agent SDK の問題には「Claude Agent SDK」と書かれていて、<code>ClaudeAgentOptions</code> や <code>allowed_tools</code> などの言葉が出てきます。</div>
+
+<h2>2. MT と AT のたとえ</h2>
+<table>
+  <tr><th>車</th><th>Messages API（MT）</th><th>Agent SDK（AT）</th></tr>
+  <tr><td>ギアチェンジ</td><td>自分でする（<code>stop_reason</code> を見て、ツールを実行して、もう一度呼ぶ）</td><td>自動（SDK がループを回す）</td></tr>
+  <tr><td>付いている装備</td><td>ほぼない（ツールは全部自分で作る）</td><td>最初から付いている（Read、Grep、Bash など）</td></tr>
+  <tr><td>運転する人の仕事</td><td>操作のすべて</td><td>どこへ行くか（prompt）と、何をさせないかを決める</td></tr>
+</table>
+<table>
+  <tr><th>車の装備</th><th>Agent SDK の設定</th><th>役割</th></tr>
+  <tr><td>走ってよい道</td><td><code>allowed_tools</code>、<code>disallowed_tools</code></td><td>どのツールを使ってよいか、使ってはいけないか</td></tr>
+  <tr><td>走るモード</td><td><code>permission_mode</code></td><td>許可の確認をどのくらい厳しくするか</td></tr>
+  <tr><td>自動ブレーキ</td><td>フック（<code>PreToolUse</code> など）</td><td>ツールを使う直前に調べて、止められる</td></tr>
+  <tr><td>走る距離の上限</td><td><code>max_turns</code>、<code>max_budget_usd</code></td><td>往復の回数や料金に上限を付ける</td></tr>
+</table>
+
+<h2>3. インストールと準備</h2>
+<table>
+  <tr><th>項目</th><th>内容</th></tr>
+  <tr><td>Python</td><td>3.10 以上</td></tr>
+  <tr><td>インストール</td><td><code>pip install claude-agent-sdk</code>（venv を有効にしてから）</td></tr>
+  <tr><td>Claude Code の本体（CLI）</td><td>パッケージに同梱されているので、ふつうは別のインストールは不要</td></tr>
+  <tr><td>認証</td><td><code>ANTHROPIC_API_KEY</code>（段階1〜7と同じ）。SDK は <code>.env</code> ファイルを自動では読まない</td></tr>
+</table>
+
+<h2>4. async（非同期）の書き方</h2>
+<table>
+  <tr><th>Python</th><th>Rust</th><th>意味</th></tr>
+  <tr><td><code>async def main():</code></td><td><code>async fn main()</code></td><td>非同期の関数を定義する</td></tr>
+  <tr><td><code>asyncio.run(main())</code></td><td><code>#[tokio::main]</code></td><td>非同期の関数を動かす入口</td></tr>
+  <tr><td><code>async for message in query(...):</code></td><td><code>while let Some(message) = stream.next().await</code></td><td>届いた順に1つずつ受け取る</td></tr>
+  <tr><td><code>isinstance(message, ResultMessage)</code></td><td><code>match</code> で enum の種類を分ける</td><td>型で処理を分ける</td></tr>
+</table>
+
+<h2>5. いちばん小さいエージェント</h2>
+<pre>import asyncio
+from claude_agent_sdk import query, ClaudeAgentOptions, AssistantMessage, ResultMessage
+
+async def main():
+    options = ClaudeAgentOptions(
+        model="claude-haiku-5-5",
+        allowed_tools=["Read", "Glob", "Grep"],   # 読むだけのツールを自動で許可する
+        setting_sources=[],                       # 設定ファイルを読み込まない
+        max_turns=10,                             # 往復の上限
+    )
+    async for message in query(prompt="Python.json の中で resume を扱う問題を探して", options=options):
+        if isinstance(message, AssistantMessage):
+            for block in message.content:
+                if hasattr(block, "text"):
+                    print(block.text)
+        elif isinstance(message, ResultMessage):
+            print(message.subtype, message.num_turns, message.total_cost_usd)
+
+asyncio.run(main())</pre>
+
+<h2>6. query() から届くメッセージ</h2>
+<table>
+  <tr><th>型</th><th>中身</th></tr>
+  <tr><td><code>AssistantMessage</code></td><td>Claude の発言。<code>.content</code> はブロックのリスト（text、tool_use など）</td></tr>
+  <tr><td><code>UserMessage</code></td><td>ツールの結果など。SDK が自動で作ったもの</td></tr>
+  <tr><td><code>SystemMessage</code></td><td>開始のときの情報など。<code>.subtype</code>、<code>.data</code></td></tr>
+  <tr class="key"><td><code>ResultMessage</code></td><td><b>最後に1回だけ届く</b>まとめ（下の表）</td></tr>
+</table>
+
+<h3>ResultMessage の主なフィールド</h3>
+<table>
+  <tr><th>フィールド</th><th>中身</th></tr>
+  <tr class="key"><td><code>subtype</code></td><td><code>"success"</code>、<code>"error_max_turns"</code>（max_turns に達した）、<code>"error_max_budget_usd"</code>（料金の上限に達した）、<code>"error_during_execution"</code> など</td></tr>
+  <tr><td><code>is_error</code></td><td>エラーで終わったとき True</td></tr>
+  <tr><td><code>result</code></td><td>最終的な答えの文字列。<b>success のときだけ</b>意味がある</td></tr>
+  <tr><td><code>num_turns</code></td><td>何往復したか</td></tr>
+  <tr><td><code>total_cost_usd</code></td><td>かかった料金（ドル）</td></tr>
+  <tr><td><code>session_id</code></td><td>セッションの ID。会話を再開（<code>resume</code>）するときに使う</td></tr>
+  <tr><td><code>usage</code></td><td>トークン数（メインのループの分。サブエージェントの分は含まない）</td></tr>
+  <tr><td><code>permission_denials</code></td><td>拒否されたツールの呼び出し</td></tr>
+</table>
+<div class="note">Messages API の <code>stop_reason</code> にあたるのが、ResultMessage の <code>subtype</code> です。夜間の一括処理などでは、<b>subtype を確かめずに result を使わない</b>ことが大事です。</div>
+
+<h2>7. ClaudeAgentOptions の主な項目</h2>
+<table>
+  <tr><th>項目</th><th>中身</th></tr>
+  <tr><td><code>model</code></td><td>使うモデル</td></tr>
+  <tr><td><code>system_prompt</code></td><td>指示の文。文字列、または Claude Code の指示を使うプリセット</td></tr>
+  <tr class="key"><td><code>allowed_tools</code></td><td><b>確認なしで自動で許可する</b>ツールのリスト。<b>このリストのツールだけに絞るものではない</b></td></tr>
+  <tr class="key"><td><code>disallowed_tools</code></td><td>拒否するツール。<code>"Bash"</code> と書くとツールそのものを外し、<code>"Bash(rm *)"</code> と書くと当てはまる呼び出しだけを拒否する</td></tr>
+  <tr><td><code>tools</code></td><td>使える組み込みツールそのものを絞る</td></tr>
+  <tr class="key"><td><code>permission_mode</code></td><td><code>"default"</code>、<code>"acceptEdits"</code>、<code>"plan"</code>、<code>"dontAsk"</code>、<code>"bypassPermissions"</code>、<code>"auto"</code></td></tr>
+  <tr><td><code>can_use_tool</code></td><td>ツールを使うかどうかを、自分の関数で判断する（→ 8章）</td></tr>
+  <tr><td><code>hooks</code></td><td>ツールを使う前や後などに、自分の処理を挟む</td></tr>
+  <tr><td><code>max_turns</code>、<code>max_budget_usd</code></td><td>往復の回数、料金の上限</td></tr>
+  <tr><td><code>cwd</code>、<code>add_dirs</code></td><td>作業するフォルダ、追加で触ってよいフォルダ</td></tr>
+  <tr class="key"><td><code>setting_sources</code></td><td>読み込む設定：<code>"user"</code>、<code>"project"</code>、<code>"local"</code>。<b>省くと3つとも読み込む</b>（CLI と同じ）。<code>[]</code> で読み込まない</td></tr>
+  <tr><td><code>mcp_servers</code></td><td>自作のツールや外部の MCP サーバーをつなぐ（→ 9章）</td></tr>
+  <tr><td><code>agents</code></td><td>サブエージェントの定義（→ 10章）</td></tr>
+  <tr><td><code>resume</code>、<code>fork_session</code>、<code>continue_conversation</code></td><td>前のセッションの続きから再開する、分岐させる、など</td></tr>
+</table>
+
+<h2>8. 権限の判定の順番（よく出る）</h2>
+<p>ツールを使おうとするたびに、次の順番で調べます。<b>前の段で決まったら、後ろの段は調べません</b>。</p>
+<ol class="flow">
+  <li><b>フック</b>：拒否できる。許可を返しても、後ろの拒否のルールは飛ばせない</li>
+  <li><b>拒否のルール</b>（<code>disallowed_tools</code> や設定の deny）：<b>bypassPermissions でも拒否される</b>。can_use_tool は呼ばれない</li>
+  <li><b>確認のルール</b>（設定の ask）：can_use_tool に回される</li>
+  <li><b>権限のモード</b>（<code>permission_mode</code>）</li>
+  <li><b>許可のルール</b>（<code>allowed_tools</code> や設定の allow）</li>
+  <li><b>can_use_tool</b>：ここまでで決まらなかったときだけ呼ばれる。<b>allowed_tools やモードで自動で許可されたものには呼ばれない</b></li>
+</ol>
+<div class="warn">よくある落とし穴：<code>can_use_tool</code> で人の確認を入れたつもりでも、そのツールを <code>allowed_tools</code> に入れていると、確認の前に自動で許可されてしまい、can_use_tool は呼ばれません。</div>
+
+<h2>9. 自作のツール</h2>
+<pre>from claude_agent_sdk import tool, create_sdk_mcp_server
+
+@tool("get_stock", "在庫数を返す", {"item": str})
+async def get_stock(args):
+    return {"content": [{"type": "text", "text": "在庫は3個です"}]}
+
+server = create_sdk_mcp_server(name="shop", tools=[get_stock])
+
+options = ClaudeAgentOptions(
+    mcp_servers={"shop": server},
+    allowed_tools=["mcp__shop__get_stock"],   # 名前は mcp__サーバー名__ツール名
+)</pre>
+<table>
+  <tr><th>項目</th><th>内容</th></tr>
+  <tr><td>関数</td><td><code>async def</code> で書き、引数は dict を1つ受け取る</td></tr>
+  <tr><td>戻り値</td><td><code>{"content": [{"type": "text", "text": "..."}]}</code>。失敗したときは <code>"is_error": True</code> を足す</td></tr>
+  <tr><td>ツールの名前</td><td><code>mcp__&lt;サーバー名&gt;__&lt;ツール名&gt;</code>。<code>mcp__shop__*</code> のようにまとめて許可もできる</td></tr>
+</table>
+<div class="note">段階5の coach.py との対応：<code>TOOLS</code> の定義 → <code>@tool</code>、<code>run_tool</code> の match → SDK が自動で呼び分ける、tool_result の dict → 関数の戻り値。</div>
+
+<h2>10. サブエージェント（agents）</h2>
+<p>メインのエージェントが、仕事の一部を別のエージェントに任せる仕組みです。<code>agents</code> に、名前と <code>AgentDefinition</code> の dict を渡します。</p>
+<table>
+  <tr><th>AgentDefinition の項目</th><th>中身</th></tr>
+  <tr><td><code>description</code>（必須）</td><td>いつ、このサブエージェントに任せるかの説明。メインのエージェントはこれを読んで決める</td></tr>
+  <tr><td><code>prompt</code>（必須）</td><td>サブエージェントへの指示</td></tr>
+  <tr><td><code>tools</code>、<code>disallowedTools</code></td><td>サブエージェントが使えるツール、使えないツール</td></tr>
+  <tr><td><code>model</code>、<code>maxTurns</code>、<code>permissionMode</code> など</td><td>サブエージェントごとの設定</td></tr>
+</table>
+<div class="warn">AgentDefinition の項目名は <b>camelCase</b>（<code>disallowedTools</code>、<code>maxTurns</code>）です。snake_case で書くと TypeError になります。<br>
+サブエージェントを呼ぶツールは、ドキュメントでは <code>Agent</code> という名前です（古い資料では <code>Task</code>）。</div>
+
+<h2>11. query() と ClaudeSDKClient</h2>
+<table>
+  <tr><th></th><th><code>query()</code></th><th><code>ClaudeSDKClient</code></th></tr>
+  <tr><td>使い方</td><td>1回の呼び出しで1つの仕事</td><td><code>async with ClaudeSDKClient(options=...) as client:</code> の中で何度も会話する</td></tr>
+  <tr><td>セッション</td><td>呼び出しごとに新しいセッション（既定）</td><td>同じプロセスの中で会話が続く</td></tr>
+  <tr><td>主なメソッド</td><td>—</td><td><code>query(prompt)</code>、<code>receive_response()</code>（ResultMessage まで受け取る）、<code>interrupt()</code>、<code>set_permission_mode()</code> など</td></tr>
+</table>
+
+<h2>12. 組み込みのツール（ドキュメントで確認できたもの）</h2>
+<table>
+  <tr><th>ツール</th><th>できること</th></tr>
+  <tr><td><code>Read</code>、<code>Glob</code>、<code>Grep</code></td><td>ファイルを読む、ファイル名で探す、中身を検索する（<b>読むだけ</b>）</td></tr>
+  <tr><td><code>Write</code>、<code>Edit</code>、<code>NotebookEdit</code></td><td>ファイルを作る・書き換える</td></tr>
+  <tr><td><code>Bash</code></td><td>コマンドを実行する</td></tr>
+  <tr><td><code>WebSearch</code>、<code>WebFetch</code></td><td>Web を検索する、ページを読む</td></tr>
+  <tr><td><code>Agent</code></td><td>サブエージェントを呼ぶ</td></tr>
+  <tr><td><code>Skill</code>、<code>AskUserQuestion</code>、<code>ToolSearch</code> など</td><td>スキルを使う、利用者に質問する、ツールを探す</td></tr>
+</table>
+<p class="muted">すべてのツールの一覧：https://code.claude.com/docs/en/tools-reference</p>
+
+<h2>13. 試験によく出るテーマ（Python.json の約25問から）</h2>
+<table>
+  <tr><th>テーマ</th><th>およその問題数</th><th>この資料の章</th></tr>
+  <tr><td>ツールの権限（allowed_tools、permission_mode、can_use_tool）</td><td>7問</td><td>7章、8章</td></tr>
+  <tr><td>サブエージェント（agents）</td><td>6問</td><td>10章</td></tr>
+  <tr><td>フック（PreToolUse など）</td><td>4問</td><td>8章（詳しくは今後確認）</td></tr>
+  <tr><td>セッションの再開（resume）</td><td>4問</td><td>7章、11章</td></tr>
+  <tr><td>設定の読み込み（setting_sources、CLAUDE.md）</td><td>2問</td><td>7章</td></tr>
+  <tr><td>自作のツール、max_turns と ResultMessage など</td><td>数問</td><td>6章、9章</td></tr>
+</table>
+
+<div class="warn"><b>まだ公式ドキュメントで詳しく確認していないこと</b>（学習を進めながら確かめます）
+<ul>
+  <li>フックの書き方の詳細（イベントの名前の一覧、HookMatcher の項目）</li>
+  <li>setting_sources で CLAUDE.md がどう読み込まれるかの詳細</li>
+  <li>system_prompt のプリセットの詳細</li>
+</ul></div>
+
+</body>
+</html>

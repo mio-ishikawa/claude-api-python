@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>response オブジェクトの中身 一覧表</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #c96442; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #c96442; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #f4ede8; }
+  tr.main td { background: #fff8e6; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .tag { display: inline-block; background: #c96442; color: #fff; font-size: 12px; padding: 0 6px; border-radius: 3px; }
+  .muted { color: #888; }
+</style>
+</head>
+<body>
+
+<h1>response オブジェクトの中身 一覧表</h1>
+<p><code>response = client.messages.create(...)</code> や <code>stream.get_final_message()</code> で受け取る値の中身をまとめました。<br>
+型の名前は <code>Message</code> です（Rust でいえば、フィールドを持つ <code>struct</code> にあたります）。</p>
+<p class="muted">確認元：インストール済みの SDK（anthropic 2.19.0）の <code>.venv/Lib/site-packages/anthropic/types/</code> にある <code>message.py</code>、<code>usage.py</code>、<code>stop_reason.py</code>、<code>text_block.py</code>、<code>thinking_block.py</code>、<code>tool_use_block.py</code></p>
+
+<h2>0. 全体の形（入れ子のイメージ）</h2>
+<pre>response                       ← Message（Claude の返事 1回分）
+├─ id            "msg_01..."
+├─ type          "message"
+├─ role          "assistant"     ← いつも assistant
+├─ model         "claude-haiku-5-5"
+├─ content       [ ブロック, ブロック, ... ]   ← ★ 本体。リスト
+│    ├─ ThinkingBlock  (type="thinking")  .thinking / .signature
+│    ├─ TextBlock      (type="text")      .text
+│    └─ ToolUseBlock   (type="tool_use")  .id / .name / .input
+├─ stop_reason   "end_turn" / "tool_use" / "max_tokens" / ...  ← ★ なぜ止まったか
+├─ stop_sequence None または 文字列
+└─ usage                                    ← ★ トークン数（料金）
+     ├─ input_tokens
+     ├─ output_tokens
+     ├─ cache_creation_input_tokens
+     └─ cache_read_input_tokens</pre>
+<div class="note">★ の3つ（<code>content</code>・<code>stop_reason</code>・<code>usage</code>）が、あなたのコードと試験の問題でよく使うものです。</div>
+
+<h2>1. response の直下（Message のフィールド）</h2>
+<table>
+  <tr><th>フィールド</th><th>型</th><th>中身</th><th>あなたのコードでの使い方</th></tr>
+  <tr><td><code>id</code></td><td>str</td><td>この返事の ID（<code>msg_...</code>）</td><td class="muted">ほぼ使わない</td></tr>
+  <tr><td><code>type</code></td><td><code>"message"</code></td><td>いつも <code>"message"</code></td><td class="muted">使わない</td></tr>
+  <tr><td><code>role</code></td><td><code>"assistant"</code></td><td>いつも <code>"assistant"</code>（返事は Claude の発言なので）</td><td class="muted">使わない（messages に入れるときは自分で <code>"assistant"</code> と書いている）</td></tr>
+  <tr><td><code>model</code></td><td>str</td><td>実際に使われたモデル名</td><td class="muted">ほぼ使わない</td></tr>
+  <tr class="main"><td><code>content</code> <span class="tag">重要</span></td><td>list[ブロック]</td><td>Claude の返事の本体。<b>ブロックのリスト</b>（→ 2章）</td><td><code>messages.append({"role": "assistant", "content": response.content})</code><br><code>for block in response.content:</code></td></tr>
+  <tr class="main"><td><code>stop_reason</code> <span class="tag">重要</span></td><td>str または None</td><td>Claude が<b>なぜ返事を止めたか</b>（→ 3章）</td><td><code>if response.stop_reason != "tool_use": return response</code></td></tr>
+  <tr><td><code>stop_sequence</code></td><td>str または None</td><td>stop_sequences で止まったとき、どの文字列で止まったか</td><td class="muted">使っていない</td></tr>
+  <tr class="main"><td><code>usage</code> <span class="tag">重要</span></td><td>Usage</td><td>入力と出力のトークン数（→ 4章）</td><td><code>print(response.usage)</code></td></tr>
+  <tr><td><code>stop_details</code></td><td>オブジェクト または None</td><td>refusal（拒否）で止まったときの詳しい情報</td><td class="muted">使っていない</td></tr>
+  <tr><td><code>container</code> / <code>diagnostics</code></td><td>オブジェクト または None</td><td>コード実行ツールなど、特別な機能のときだけ入る</td><td class="muted">使っていない（ふだんは None）</td></tr>
+</table>
+
+<h2>2. content の中のブロック（よく出る3種類）</h2>
+<p><code>content</code> はリストです。中に何種類のブロックが何個、どの順で入るかは<b>毎回 Claude が決めます</b>。<br>
+だから <code>content[0]</code> と位置を決めつけず、<b><code>block.type</code> を見てから中身を読みます</b>（Rust の <code>match</code> で enum の種類を分けるのと同じ考え方）。</p>
+<table>
+  <tr><th><code>block.type</code></th><th>型（SDK のクラス名）</th><th>読める属性</th><th>いつ入るか</th></tr>
+  <tr><td><code>"thinking"</code></td><td>ThinkingBlock</td><td><code>.thinking</code>（考えた内容。display が <code>"omitted"</code> なら空）<br><code>.signature</code>（改ざん防止の署名）</td><td>thinking がオンのとき。たいてい先頭</td></tr>
+  <tr><td><code>"text"</code></td><td>TextBlock</td><td><code>.text</code>（本文）<br><code>.citations</code>（引用。ふだんは None）</td><td>ふつうの返事。ツールの前に「確認します」と入ることもある</td></tr>
+  <tr><td><code>"tool_use"</code></td><td>ToolUseBlock</td><td><code>.id</code>（str：<code>"toolu_..."</code>）<br><code>.name</code>（str：ツール名）<br><code>.input</code>（dict：引数）</td><td>Claude がツールを呼びたいとき。<b>1回の返事に複数入ることもある</b>（並列の呼び出し）</td></tr>
+</table>
+<div class="warn">TextBlock には <code>.name</code> がなく、ToolUseBlock には <code>.text</code> がありません。種類を確かめずに読むと <code>AttributeError</code> になります。</div>
+<p class="muted">ほかに redacted_thinking、server_tool_use、web_search_tool_result などの種類もありますが、Web 検索などのサーバー側のツールを使うときだけ出てきます。今のコードでは出ません。</p>
+
+<h3>例：ツールを2つ並列で呼んだときの content</h3>
+<pre>response.content = [
+    ThinkingBlock(type="thinking", thinking="", signature="..."),
+    TextBlock(type="text", text="問題3と問題5を取得します。"),
+    ToolUseBlock(type="tool_use", id="toolu_A", name="get_question", input={"number": 3}),
+    ToolUseBlock(type="tool_use", id="toolu_B", name="get_question", input={"number": 5}),
+]
+response.stop_reason = "tool_use"</pre>
+<p>このときアプリが返す user のメッセージは、<b>1つのメッセージの中に tool_result を2つ</b>入れます。</p>
+<pre>{"role": "user", "content": [
+    {"type": "tool_result", "tool_use_id": "toolu_A", "content": "...問題3..."},
+    {"type": "tool_result", "tool_use_id": "toolu_B", "content": "...問題5..."},
+]}</pre>
+
+<h2>3. stop_reason の値</h2>
+<table>
+  <tr><th>値</th><th>意味</th><th>アプリがすること</th></tr>
+  <tr><td><code>"end_turn"</code></td><td>Claude が自然に話し終えた</td><td>返事を表示して終わり</td></tr>
+  <tr><td><code>"tool_use"</code></td><td>ツールを呼びたいので止まった</td><td>ツールを実行して tool_result を返し、もう一度呼ぶ（あなたの <code>run_agent_turn</code> のループ）</td></tr>
+  <tr><td><code>"max_tokens"</code></td><td><code>max_tokens</code> の上限に達して<b>途中で切れた</b></td><td>max_tokens を増やす、など</td></tr>
+  <tr><td><code>"stop_sequence"</code></td><td>指定した stop_sequences の文字列が出た</td><td><code>response.stop_sequence</code> で、どの文字列かを確かめる</td></tr>
+  <tr><td><code>"pause_turn"</code></td><td>サーバー側のツールの処理が長く、一時停止した</td><td>そのまま送り直して続けてもらう</td></tr>
+  <tr><td><code>"refusal"</code></td><td>安全上の理由で返事を断った</td><td>内容を変えるなど</td></tr>
+  <tr><td><code>"model_context_window_exceeded"</code></td><td>コンテキストウィンドウ（モデルが一度に扱える量）の上限に達した</td><td>会話を短くする、など</td></tr>
+</table>
+
+<h2>4. usage の中身（トークン数）</h2>
+<table>
+  <tr><th>フィールド</th><th>意味</th></tr>
+  <tr><td><code>input_tokens</code></td><td>送った入力のトークン数（キャッシュから読まなかった分）</td></tr>
+  <tr><td><code>output_tokens</code></td><td>Claude が出力したトークン数（thinking の分も含む）</td></tr>
+  <tr><td><code>cache_creation_input_tokens</code></td><td>プロンプトキャッシュに<b>書き込んだ</b>トークン数（段階6で使う）</td></tr>
+  <tr><td><code>cache_read_input_tokens</code></td><td>プロンプトキャッシュから<b>読んだ</b>トークン数（段階6で使う）</td></tr>
+  <tr><td><code>service_tier</code> / <code>speed</code> など</td><td>どの処理の枠や速さで動いたか（今は気にしなくてよい）</td></tr>
+</table>
+<div class="note">ストリーミングのときは、<code>message_delta</code> イベントの usage が<b>累計</b>です。<code>get_final_message()</code> で受け取った response の usage は、その最終的な値になっています。</div>
+
+<h2>5. 構造化出力（parse）のときだけ増えるもの</h2>
+<table>
+  <tr><th>フィールド</th><th>中身</th></tr>
+  <tr><td><code>parsed_output</code></td><td><code>client.messages.parse(..., output_format=Grading)</code> を使ったとき、text を Pydantic のモデル（<code>Grading</code>）に変換したもの。quiz.py で使った</td></tr>
+</table>
+<p>それ以外（content・stop_reason・usage など）は、create のときと同じです。</p>
+
+<h2>6. よくある読み方のまとめ</h2>
+<table>
+  <tr><th>やりたいこと</th><th>書き方</th></tr>
+  <tr><td>本文だけを表示する</td><td><code>for block in response.content:<br>&nbsp;&nbsp;if block.type == "text": print(block.text)</code></td></tr>
+  <tr><td>ツールの依頼を全部取り出す</td><td><code>[b for b in response.content if b.type == "tool_use"]</code></td></tr>
+  <tr><td>会話の履歴に Claude の返事を入れる</td><td><code>messages.append({"role": "assistant", "content": response.content})</code><br><span class="muted">← text だけでなく、tool_use や thinking も含めて<b>そのまま</b>入れる（問題47）</span></td></tr>
+  <tr><td>ループを続けるか決める</td><td><code>if response.stop_reason != "tool_use": return response</code></td></tr>
+  <tr><td>料金を確かめる</td><td><code>response.usage.input_tokens</code>、<code>response.usage.output_tokens</code></td></tr>
+</table>
+
+</body>
+</html>

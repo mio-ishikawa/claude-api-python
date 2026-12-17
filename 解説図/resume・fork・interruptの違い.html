@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>resume・fork_session・interrupt の違い</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #5a8f3c; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #5a8f3c; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #eaf3e4; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .muted { color: #888; }
+  .fig { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin: 12px 0; background: #fcfcfc; }
+  svg text { font-family: "Yu Gothic UI", "Meiryo", sans-serif; }
+</style>
+</head>
+<body>
+
+<h1>resume・fork_session・interrupt の違い</h1>
+<p>Agent SDK で「会話の流れ」をどう扱うかを、git にたとえて図にしました。</p>
+<p class="muted">確認元：インストール済みの claude-agent-sdk 0.2.193<br>
+・types.py 2680〜2697行目（continue_conversation / resume / session_id）、2897〜2899行目（fork_session）<br>
+・client.py 308〜312行目（interrupt）、query.py 18〜40行目（query と ClaudeSDKClient の使い分け）<br>
+・sub_agent_chat.py での実験（2026-12-16）</p>
+
+<h2>1. ひと目で比べる</h2>
+<table>
+  <tr><th>Agent SDK</th><th>git でたとえると</th><th>セッションID</th><th>何をするもの</th></tr>
+  <tr><td><code>resume=ID</code></td><td>同じブランチに <code>checkout</code> して、続けてコミットする</td><td><b>同じ</b></td><td>保存された会話を読み込んで、<b>続きに書き足す</b></td></tr>
+  <tr><td><code>resume=ID</code> ＋ <code>fork_session=True</code></td><td>その時点から <code>git branch</code> で新しいブランチを切る</td><td><b>新しい ID</b></td><td>元の会話は残したまま、<b>枝分かれ</b>させる</td></tr>
+  <tr><td><code>interrupt()</code></td><td>実行中のコマンドを Ctrl+C で止める（ブランチは変わらない）</td><td>同じ</td><td>作業の<b>途中で止める</b>。枝分かれはしない</td></tr>
+</table>
+
+<h2>2. resume：同じ流れの続きに書き足す</h2>
+<div class="fig">
+<svg viewBox="0 0 900 130" width="100%">
+  <line x1="60" y1="60" x2="820" y2="60" stroke="#5a8f3c" stroke-width="4"/>
+  <circle cx="120" cy="60" r="14" fill="#5a8f3c"/><text x="120" y="100" text-anchor="middle" font-size="13">番号10を出して</text>
+  <circle cx="280" cy="60" r="14" fill="#5a8f3c"/><text x="280" y="100" text-anchor="middle" font-size="13">（回答）</text>
+  <line x1="380" y1="25" x2="380" y2="95" stroke="#999" stroke-dasharray="5,4"/>
+  <text x="380" y="18" text-anchor="middle" font-size="12" fill="#666">exit（プログラム終了）</text>
+  <circle cx="500" cy="60" r="14" fill="#fff" stroke="#5a8f3c" stroke-width="4"/><text x="500" y="100" text-anchor="middle" font-size="13">resume=ID で再開</text>
+  <circle cx="680" cy="60" r="14" fill="#5a8f3c"/><text x="680" y="100" text-anchor="middle" font-size="13">さっきの問題覚えてる？</text>
+  <text x="840" y="65" font-size="13" fill="#5a8f3c">ID: 1421c74c…</text>
+</svg>
+</div>
+<p>sub_agent_chat.py の実験では、再開の前後で<b>セッションID が同じ</b>（<code>1421c74c-…</code>）でした。プログラムを終了しても続けられたのは、CLI が会話の記録を <code>~/.claude/projects/</code> の下の <code>.jsonl</code> ファイルに保存しているからです。</p>
+
+<h2>3. fork_session：枝分かれさせる</h2>
+<div class="fig">
+<svg viewBox="0 0 900 190" width="100%">
+  <line x1="60" y1="60" x2="820" y2="60" stroke="#5a8f3c" stroke-width="4"/>
+  <circle cx="120" cy="60" r="14" fill="#5a8f3c"/><text x="120" y="35" text-anchor="middle" font-size="13">模試の分析</text>
+  <circle cx="300" cy="60" r="14" fill="#5a8f3c"/><text x="300" y="35" text-anchor="middle" font-size="13">方針A の計画</text>
+  <circle cx="620" cy="60" r="14" fill="#5a8f3c"/><text x="620" y="35" text-anchor="middle" font-size="13">（あとで）方針A の続き</text>
+  <text x="840" y="65" font-size="13" fill="#5a8f3c">元の ID</text>
+  <path d="M300 60 C 360 60, 360 140, 430 140" fill="none" stroke="#d9822b" stroke-width="4"/>
+  <line x1="430" y1="140" x2="820" y2="140" stroke="#d9822b" stroke-width="4"/>
+  <circle cx="500" cy="140" r="14" fill="#d9822b"/><text x="500" y="175" text-anchor="middle" font-size="13">方針B を試す</text>
+  <text x="840" y="145" font-size="13" fill="#d9822b">新しい ID</text>
+  <text x="360" y="110" font-size="12" fill="#d9822b">resume=ID ＋ fork_session=True</text>
+</svg>
+</div>
+<p>分析は<b>やり直さずに引き継ぎ</b>、方針B のやり取りは<b>方針A の会話に混ざりません</b>（問題65）。fork を付けずに resume すると、方針B が方針A と同じ流れに書き足されてしまいます。</p>
+<div class="note">fork したあとに ID が変わることは types.py の説明で確認しています。「元の ID で再開すると、fork 先の会話が混ざっていない」ことは、まだ実験していません。</div>
+
+<h2>4. interrupt()：途中で止める（枝分かれはしない）</h2>
+<div class="fig">
+<svg viewBox="0 0 900 140" width="100%">
+  <line x1="60" y1="60" x2="820" y2="60" stroke="#5a8f3c" stroke-width="4"/>
+  <circle cx="120" cy="60" r="14" fill="#5a8f3c"/><text x="120" y="100" text-anchor="middle" font-size="13">回線Xを調べて</text>
+  <rect x="200" y="46" width="200" height="28" rx="6" fill="#eaf3e4" stroke="#5a8f3c"/>
+  <text x="300" y="65" text-anchor="middle" font-size="12">調査中（ツールを次々に呼ぶ）</text>
+  <text x="430" y="40" text-anchor="middle" font-size="22" fill="#c0392b">✋</text>
+  <text x="430" y="100" text-anchor="middle" font-size="13" fill="#c0392b">interrupt()</text>
+  <circle cx="580" cy="60" r="14" fill="#5a8f3c"/><text x="580" y="100" text-anchor="middle" font-size="13">別の回線を調べて</text>
+  <text x="840" y="65" font-size="13" fill="#5a8f3c">ID は同じ</text>
+</svg>
+</div>
+<p>止めたあとも<b>同じ接続・同じ会話</b>なので、それまでの調査を踏まえて方針を変えられます（問題1）。<code>interrupt()</code> は streaming mode でしか動かないため、<code>ClaudeSDKClient</code> で使います。</p>
+<table>
+  <tr><th>方法</th><th>それまでの会話</th><th>方針を変えられるタイミング</th></tr>
+  <tr><td>プロセスを強制終了する</td><td>失われる</td><td>最初からやり直し</td></tr>
+  <tr><td>終わるのを待って resume する</td><td>残る</td><td>むだな作業が<b>終わってから</b></td></tr>
+  <tr><td><code>interrupt()</code> で止めて続けて送る</td><td>残る</td><td><b>すぐ</b></td></tr>
+</table>
+
+<h2>5. 「続ける」の2つの意味</h2>
+<table>
+  <tr><th>続けたい範囲</th><th>使うもの</th><th>このプロジェクトでは</th></tr>
+  <tr><td>プログラムが動いている間</td><td><code>ClaudeSDKClient</code></td><td>sub_agent_chat.py（7-1）</td></tr>
+  <tr><td>プログラムを終了したあとも</td><td><code>resume</code>（query() でも使える）</td><td>sub_agent_chat.py（7-2）</td></tr>
+</table>
+
+<h2>6. 関連する問題</h2>
+<table>
+  <tr><th>問題</th><th>正解</th><th>ポイント</th></tr>
+  <tr><td>問題64</td><td>session_store で記録を共有のストレージに写す</td><td>記録は<b>そのマシンのファイル</b>。別のコンテナでは resume しても見つからない</td></tr>
+  <tr><td>問題65</td><td>resume ＋ fork_session=True</td><td>やり直さずに引き継ぎ、混ざらないように枝分かれ</td></tr>
+  <tr><td>問題1</td><td>ClaudeSDKClient の interrupt()</td><td>「<b>途中で</b>」方針を変える → 待ってから resume では遅い</td></tr>
+</table>
+
+</body>
+</html>
