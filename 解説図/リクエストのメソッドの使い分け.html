@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Messages API リクエストのメソッドの使い分け</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; max-width: 1200px; margin: 24px auto; padding: 0 16px; color: #222; line-height: 1.7; }
+  h1 { border-bottom: 3px solid #5a8f3c; padding-bottom: 6px; }
+  h2 { margin-top: 40px; border-left: 6px solid #5a8f3c; padding-left: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; vertical-align: top; text-align: left; }
+  th { background: #eaf3e4; white-space: nowrap; }
+  td.name { font-weight: bold; white-space: nowrap; color: #1d5e8f; }
+  tr.same td { background: #fbfdf9; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; font-family: Consolas, monospace; font-size: 13px; }
+  pre { background: #1e1e1e; color: #ddd; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
+  .note { background: #eef5ff; border: 1px solid #b6d0f5; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .warn { background: #fff1f0; border: 1px solid #f0b4ae; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .muted { color: #888; }
+  .kw { background: #fff3c4; padding: 0 4px; border-radius: 3px; font-weight: bold; }
+
+  /* 図：3つのメソッドが同じエンドポイントに送る */
+  .diagram { display: grid; grid-template-columns: 1fr 140px 1fr; gap: 10px; align-items: center; margin: 16px 0; }
+  .box { border: 2px solid #5a8f3c; border-radius: 8px; padding: 10px 12px; background: #fff; }
+  .box.api { text-align: center; background: #eaf3e4; font-weight: bold; }
+  .box.other { border-color: #b98a2e; background: #fdf7ea; }
+  .arrow { text-align: center; color: #5a8f3c; font-size: 22px; }
+
+  /* 使い分けの流れ */
+  .q { display: grid; grid-template-columns: 40px 1fr 220px; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; margin: 12px 0; }
+  .q div { padding: 8px 12px; border-bottom: 1px solid #eee; }
+  .q .num { background: #5a8f3c; color: #fff; text-align: center; font-weight: bold; }
+  .q .ans { font-weight: bold; color: #1d5e8f; background: #f7f9fa; }
+</style>
+</head>
+<body>
+
+<h1>Messages API リクエストのメソッドの使い分け</h1>
+<p><code>client.messages.create()</code> のほかにも、リクエストを送るメソッドがいくつかあります。それぞれの違いと、どの場面で使うかをまとめた表です。</p>
+<p class="muted">確認元：インストール済みの anthropic 2.19.0 の resources/messages/messages.py（create・stream・parse・count_tokens・batches）、resources/messages/batches.py、resources/beta/messages/messages.py（tool_runner）<br>
+・Python.json の問題8、26、54、61 の解説（2026-12-18 作成）</p>
+
+<h2>1. メソッドの一覧</h2>
+<table>
+  <tr><th>メソッド</th><th>何をするか</th><th>戻り値</th><th>使う場面</th><th>関連</th></tr>
+  <tr class="same"><td class="name">create()</td><td>基本の形。送って、<b>全部できあがってから</b>受け取る</td><td><code>Message</code></td><td>普通の呼び出し</td><td>coach.py</td></tr>
+  <tr class="same"><td class="name">stream()</td><td>書いている途中から、<b>少しずつ</b>受け取る</td><td>ストリーム（<code>with</code> で使う）</td><td>長い出力、画面に少しずつ表示したいとき、タイムアウトを避けたいとき</td><td>問題8（partial_json）、問題26（ping）、問題54</td></tr>
+  <tr class="same"><td class="name">parse()</td><td>構造化出力。Pydantic のモデルを渡すと、<b>検査して型の付いた結果</b>を返す</td><td><code>parsed_output</code> が付いた <code>Message</code></td><td>JSON を決まった形で受け取りたいとき</td><td>問題61（Zod の Python 版）</td></tr>
+  <tr><td class="name">count_tokens()</td><td>送る前に、入力のトークン数だけを数える。<b>Claude は答えない</b></td><td>トークン数</td><td>料金やコンテキストの上限を、事前に確かめたいとき</td><td>—</td></tr>
+  <tr><td class="name">batches.create()</td><td>たくさんのリクエストをまとめて預け、あとで結果を受け取る（最大24時間）</td><td>バッチの ID</td><td>急がない大量の処理。<b>料金が半額</b></td><td>—</td></tr>
+  <tr><td class="name">beta.messages.tool_runner()</td><td>ツールのループを、<b>SDK が代わりに回す</b></td><td>最終の応答</td><td>自前でループを書きたくないとき</td><td>coach.py の <code>run_agent_turn</code> にあたる</td></tr>
+</table>
+<p class="muted">薄い緑の行（create・stream・parse）は、同じエンドポイントに送るメソッドです。</p>
+
+<h2>2. 中身の関係</h2>
+<div class="diagram">
+  <div>
+    <div class="box"><b>create()</b>：全部できてから、まとめて受け取る</div><br>
+    <div class="box"><b>stream()</b>：できたところから、少しずつ受け取る</div><br>
+    <div class="box"><b>parse()</b>：受け取ったあと、SDK がスキーマで検査して型を付ける</div>
+  </div>
+  <div class="arrow">→→<br><span style="font-size:13px">同じところに送る</span></div>
+  <div class="box api">POST /v1/messages<br><span class="muted" style="font-weight:normal">違いは「受け取り方」だけ</span></div>
+</div>
+<div class="diagram">
+  <div>
+    <div class="box other"><b>count_tokens()</b></div><br>
+    <div class="box other"><b>batches.create()</b></div>
+  </div>
+  <div class="arrow" style="color:#b98a2e">→→<br><span style="font-size:13px">別のところに送る</span></div>
+  <div class="box other" style="text-align:center"><b>POST /v1/messages/count_tokens</b><br><b>POST /v1/messages/batches</b></div>
+</div>
+
+<h3>Rust にたとえると</h3>
+<table>
+  <tr><th>メソッド</th><th>Rust（reqwest、serde）でいうと</th></tr>
+  <tr><td class="name">create()</td><td><code>.json::&lt;Value&gt;().await</code>：全部待ってから受け取る</td></tr>
+  <tr><td class="name">stream()</td><td><code>.bytes_stream()</code>：少しずつ読む</td></tr>
+  <tr><td class="name">parse()</td><td><code>serde_json::from_str::&lt;Experiment&gt;()</code>：型まで付けて受け取る（形が違えば Err）</td></tr>
+</table>
+
+<h2>3. 使い分けの順番</h2>
+<div class="q">
+  <div class="num">1</div><div>今すぐ答えがほしい？ → <b>いいえ</b>、大量にある</div><div class="ans">batches（半額）</div>
+  <div class="num">2</div><div>出力が長い？　画面に少しずつ出したい？ → <b>はい</b></div><div class="ans">stream</div>
+  <div class="num">3</div><div>決まった形の JSON がほしい？ → <b>はい</b></div><div class="ans">parse</div>
+  <div class="num">4</div><div>ツールのループを、自分で回したくない？ → <b>はい</b></div><div class="ans">tool_runner</div>
+  <div class="num">5</div><div>どれでもない</div><div class="ans">create</div>
+</div>
+<p class="muted">送る前にトークン数だけを知りたいときは、どの場合でも count_tokens を使います。</p>
+
+<h2>4. 試験で出やすいポイント</h2>
+<table>
+  <tr><th>問題文の状況</th><th>選ぶもの</th><th>関連問題</th></tr>
+  <tr><td>長い出力を <code>create</code> で待つと、<span class="kw">タイムアウト</span>する</td><td><code>stream</code> にする</td><td>問題54</td></tr>
+  <tr><td>型を手で付けた（<code>as</code> など）せいで、<span class="kw">スキーマと型がずれる</span></td><td><code>parse</code> で、1つの定義からスキーマと型を作る</td><td>問題61</td></tr>
+  <tr><td><span class="kw">急がない大量の処理</span>の費用を下げたい</td><td><code>batches</code></td><td>—</td></tr>
+  <tr><td>ストリームで <span class="kw">partial_json</span> や <span class="kw">ping</span> が届く</td><td>（stream の受け取り方の話）断片はつなげてから解析する、ping は読み飛ばす</td><td>問題8、問題26</td></tr>
+</table>
+
+<div class="warn"><b>batches はリアルタイムには使えません。</b>結果が返るまでに最大24時間かかることがあるので、利用者が画面で待っている処理（チャットなど）には向きません。</div>
+
+<div class="note">Agent SDK（agent.py、sub_agent_chat.py）は、ここに挙げた Messages API のメソッドとは別のものです。Agent SDK では <code>query()</code> と <code>ClaudeSDKClient</code> を使い、Messages API の呼び出しは CLI（ハーネス）が裏で行います。</div>
+
+</body>
+</html>

@@ -49,3 +49,87 @@ MCPサーバとは別のマシンや別のプロセスではない。
 28　親エージェントは以来の内容とサブエージェントのdescriptionの内容を照らし合わせて委任するかを決める。
 
 42 PythonのSDKのタイムアウトの規定時間は10分。時間切れの呼び出しも2回まで送りなおす。
+
+29 Messages APIレスポンスのcontentにはthinking, text, tool_useブロックがある。返ってくるブロックの並び順は決まっていないため、特定のブロックの値を使用したい場合は全て探してあげる必要がある。
+
+5 プラグイン　ClaudeCodeの機能をまとめて配るためのフォルダ。中身はスキル、MCPサーバ、フック、サブエージェント
+
+7 PreCompactフック　コンパクト（古い会話の履歴を要約）の前に発火
+
+8 Pydantic　データの形を定義して実行中に検査するライブラリ。
+
+15 ハーネス　モデルの周りで、モデルを動かすためのの仕組み全部のこと
+ループ、ツール実行、履歴管理、権限判定など
+
+16 CLI　Command Line Interface ターミナルに文字を打って操作するプログラムのこと　git, cargo, python, claudeなど。
+CI　Continuous Integration 継続的インテグレーション
+コードをpughしたときにテストやビルドを自動で走らせる仕組みのこと。
+allowed_tools="Edit(パス)"　EditだけでなくWriteやNotebookEditなど、ファイルを書く仕組みのツール全てに効く。
+
+31 tool_choiceの
+type: auto
+disable_parallel_tool_use: true
+を一緒に指定すると、応答で呼ぶツールが最大1つになる。
+
+34 リクエストのcontentのtype　このデータのタイプを入れるよという宣言
+typeと実際のデータの型が異なっていたら400のinvaild_request_errorで失敗する
+type: base64の場合は画像をbase64にエンコードした文字列をdataに入れないといけない
+データのタイプをurlにするならtype: urlにしないといけない
+
+35 keep ツールの結果を消すときに「消さずに残しておく、直近のツールの呼び出しの件数」を指定する
+clear_at_least　消すなら、一度に最低これだけのトークンを消すという下限
+またこれだけ消せないときは、なにも消さない
+
+40 CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH　メインのエージェントの下に何層までサブエージェントを入れ子にできるかの上限、既定は3層
+
+54　RateLimitError　APIが送ってくる量が多すぎると断ったときにPythonSDKが上げる429の例外
+レート制限　一定の時間にAPIへ送れる量の上限超えると429を返す
+★公式はAnthropicのエラーの種類を区別しない際思考とフォールバックのロジックを結合の欠陥としている
+
+61　stop_reason: "refusal" この依頼にはこたえられないと断って止まったことを表す
+
+69　enable_file_checkpointing: true EditやWriteでファイルを変える前に、SDKが自動で控えを取る設定
+rewind_files() 控えたUUIDを渡すとSDKがその時点の後に作ったファイルを削除し、その時点の内容にファイルを戻す。
+
+6 429 rate_limit_errorの時についてくるretry-after: 数値　は429のエラー時に再試行するのに待つべき秒数であり、再試行する回数ではない
+
+34 529のOverloaded_errorはすべての利用者からのアクセスが集中してＡＰＩが一時的に過負荷になっている状態
+429と同じように間隔を指数的に伸ばして再試行する
+
+41　ツールの結果を返すuserメッセージではtool_resultのブロックをcontentの配列の先頭に置かないといけない
+その前に他のブロックを置くと400エラーになる
+
+58 構造化出力ではキーはstrのようにtype指定できない。
+
+11 stop_sequences この文字列が出てきたらそこで出力を止めてと指定する項目
+これを指定すると指定した文字列が出てきたらstop_reasonでstop_sequenceとなる。
+
+25 SSE (Server-Sent Events) 1本のHTTPの接続の上で、少しずつ続けてデータを送る仕組みのこと。MessagesAPIのストリーミングはSSEで届く。
+
+32 denyのBashはClaudeが書いたコマンドの文字列が、その形に一致しないと権限を止めることはできない。
+
+33 setting_sources: エージェントを起動するときに、ディスクの上にある Claude Code の設定ファイルを、どこから読み込むかを選ぶオプション
+"user" ~/.claude/ 自分のパソコン全体の設定
+"project" CLAUDE.md, .claude/ そのプロジェクトの設定（gitでチームと共有）
+"local" CLAUDE.local.md, .claude/settings.local.json そのプロジェクトの自分だけの設定
+
+39 FilesAPIのファイルは種類ごとに参照するブロックが決まっている。
+documentブロック　PDF, text
+image JPEG, PNG, GIF, WebP　
+sourceにはtype: file, file: file_id　が入る
+
+40　トランスポート　メッセージを運ぶ通り道（選び方）
+stdio Standard input/output　どのプログラムも起動時に最初から持っている3本の通り道のこと　（stdin標準入力・stdout標準出力・stderr標準エラー出力）
+sys.stderr Pythonの標準エラーのオブジェクト
+
+62 stop_reason:refusalで応答を拒された場合は別のモデルで再試行する。
+拒否はエラーではなく、安全のための通常の応答。
+
+### Typescript
+61 Zod　Typescriptで使うデータの形を定義して実行中に検査するライブラリ。
+
+## 攻略法
+messagesAPIかAgentSDKかManagedAgentsか
+根本の問題点は何か、どう改善したいのか
+ストリーミングか
+エラーの種類　タイムアウト、invalid_requesut, サーバm, ネットワーク, レート制限
