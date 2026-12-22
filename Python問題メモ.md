@@ -5,6 +5,7 @@
 4.stop_reason: pause_turn    「サーバー側でツールを実行している途中だけど、いったん区切って返すよ」という意味。止まった買いというをそのままassistantのメッセージとして足してリクエストを送りなおすことでClaudeがターンを続ける。
 
 6.組み込みのツール（コード実行のツール）を使えば、CSV からグラフを作れるようになる
+コード実行ツール　Anthropicが用意したサンドボックスのコンテナの中でClaudeがPythonなどのコードを実行できる、サーバ側のツール。
 
 8.ストリーミングではJSONは少しずつ破片ごと(partial_json)に送られてくるのでつなげてcontent_block_stopを受けてから解析する。
 
@@ -66,6 +67,8 @@ CI　Continuous Integration 継続的インテグレーション
 コードをpughしたときにテストやビルドを自動で走らせる仕組みのこと。
 allowed_tools="Edit(パス)"　EditだけでなくWriteやNotebookEditなど、ファイルを書く仕組みのツール全てに効く。
 
+65  fork_session Trueでものとセッションの履歴を移した新しいセッションを作りそこから先を別に進める。
+
 31 tool_choiceの
 type: auto
 disable_parallel_tool_use: true
@@ -87,6 +90,9 @@ clear_at_least　消すなら、一度に最低これだけのトークンを消
 ★公式はAnthropicのエラーの種類を区別しない際思考とフォールバックのロジックを結合の欠陥としている
 
 61　stop_reason: "refusal" この依頼にはこたえられないと断って止まったことを表す
+is_harmhul: True 有害かどうかの状態。これがTrueになると安全な側に倒れる
+
+4　ルールや強制したいことをuserメッセージに入れるとAIはどこからどこまでがユーザの言葉かの区別があいまいになる。
 
 69　enable_file_checkpointing: true EditやWriteでファイルを変える前に、SDKが自動で控えを取る設定
 rewind_files() 控えたUUIDを渡すとSDKがその時点の後に作ったファイルを削除し、その時点の内容にファイルを戻す。
@@ -125,11 +131,25 @@ sys.stderr Pythonの標準エラーのオブジェクト
 62 stop_reason:refusalで応答を拒された場合は別のモデルで再試行する。
 拒否はエラーではなく、安全のための通常の応答。
 
+39 tool_choiceでツールの呼び出しを強制すると、応答はtool_useのブロックから始まり、thinkingブロックは出ない。tool_choice: autoだとモデルは考えてからツールを呼ぶようになる。
+
+30　count_tokens 送る前のリクエストの`入力トークン数`だけを調べるためのAPI。
+
+32 サンドボックス　プログラムを触れる範囲を制限した囲いの中で動かす仕組み。
+
+43 presistSession セッションの会話の履歴をディスクに残した良くない場合にFalseにするとディスクに記録を残さない設定になる
+
 ### Typescript
 61 Zod　Typescriptで使うデータの形を定義して実行中に検査するライブラリ。
+OutputFormat() Zodの定義からAPIに臆するスキーマを作る。
+parse()　応答を検証して、定義通りに型の付いた結果をparsed_outputで返す。
 
 ## 攻略法
 messagesAPIかAgentSDKかManagedAgentsか
 根本の問題点は何か、どう改善したいのか
 ストリーミングか
 エラーの種類　タイムアウト、invalid_requesut, サーバm, ネットワーク, レート制限
+
+Claudeは基本ステートレスやから会話を続けたい場合は今の会話と今までの会話の履歴を一緒に送ってあげる必要がある。
+
+ファイルのパスが書いてあったら注意してみる　user, project, local子のどれかを見極める

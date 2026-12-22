@@ -84,6 +84,7 @@
     </label>
     <label><input type="checkbox" id="shuffle"> 順番をシャッフル</label>
     <span style="flex:1"></span>
+    <button class="btn" id="resetBtn" style="font-weight:400">進捗をリセット</button>
     <label class="btn" style="font-weight:400">別のJSONを開く
       <input type="file" id="fileInput" accept=".json,application/json" hidden>
     </label>
@@ -3092,10 +3093,15 @@ function setupFilters() {
   $("filterSource").parentElement.classList.toggle("hidden", $("filterSource").length === 1);
 }
 
-function buildQuestionList() {
+// 区分・問題集の絞り込み条件に合う問題を、元の順番のまま返す
+function filterQuestions() {
   const cat = $("filterCategory").value;
   const src = $("filterSource").value;
-  questions = allQuestions.filter((q) => (!cat || q.pythonCategory === cat) && (!src || q.sourceFile === src));
+  return allQuestions.filter((q) => (!cat || q.pythonCategory === cat) && (!src || q.sourceFile === src));
+}
+
+function buildQuestionList() {
+  questions = filterQuestions();
   if ($("shuffle").checked) {
     // Fisher-Yatesのシャッフル
     for (let i = questions.length - 1; i > 0; i--) {
@@ -3107,6 +3113,56 @@ function buildQuestionList() {
   $("result").classList.add("hidden");
   $("quiz").classList.remove("hidden");
   render();
+  saveProgress();
+}
+
+// ---------- 進捗の保存（localStorage） ----------
+// 埋め込みの問題とは別に、「別のJSONを開く」で読んだファイルはファイル名ごとに分けて保存する
+const STORAGE_KEY_PREFIX = "ccdvf-python-progress";
+let storageKey = STORAGE_KEY_PREFIX;
+
+function saveProgress() {
+  const progress = {
+    answers: [...answers],          // Mapはそのまま JSON にできないので [[キー, 選んだindex配列], ...] にする
+    order: questions.map(keyOf),    // シャッフルした並びも戻せるように、出題順のキーを残す
+    current,
+    filterCategory: $("filterCategory").value,
+    filterSource: $("filterSource").value,
+    shuffle: $("shuffle").checked,
+  };
+  localStorage.setItem(storageKey, JSON.stringify(progress));
+}
+
+// 保存がない・壊れているときは null
+function loadProgress() {
+  const raw = localStorage.getItem(storageKey);
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+// 保存した進捗があれば画面をその状態に戻して true を返す。なければ何もせず false
+function restoreProgress() {
+  const saved = loadProgress();
+  if (!saved) return false;
+
+  answers = new Map(saved.answers);
+  // 存在しない値を入れると select は「すべて」("") になる（問題集が変わった場合の保険）
+  $("filterCategory").value = saved.filterCategory;
+  $("filterSource").value = saved.filterSource;
+  $("shuffle").checked = saved.shuffle;
+
+  // 保存した出題順に並べ直す。保存後に増えた問題は末尾に回す
+  const positionOf = new Map(saved.order.map((key, i) => [key, i]));
+  const position = (q) => positionOf.get(keyOf(q)) ?? positionOf.size;
+  questions = filterQuestions().sort((a, b) => position(a) - position(b));
+
+  current = Math.min(Math.max(saved.current, 0), Math.max(questions.length - 1, 0));
+  render();
+  return true;
 }
 
 // ---------- 1問の表示 ----------
@@ -3206,11 +3262,19 @@ $("answerBtn").addEventListener("click", () => {
   if (need > 1 && picked.length !== need) { alert(`${need}つ選択してください。`); return; }
   answers.set(keyOf(q), picked);
   render();
+  saveProgress();
 });
-$("prevBtn").addEventListener("click", () => { if (current > 0) { current--; render(); } });
-$("nextBtn").addEventListener("click", () => { if (current < questions.length - 1) { current++; render(); } });
+$("prevBtn").addEventListener("click", () => { if (current > 0) { current--; render(); saveProgress(); } });
+$("nextBtn").addEventListener("click", () => { if (current < questions.length - 1) { current++; render(); saveProgress(); } });
 $("finishBtn").addEventListener("click", showResult);
 for (const id of ["filterCategory", "filterSource", "shuffle"]) $(id).addEventListener("change", buildQuestionList);
+
+$("resetBtn").addEventListener("click", () => {
+  if (!confirm("回答と進み具合をすべて消して、最初からやり直しますか？")) return;
+  localStorage.removeItem(storageKey);
+  answers = new Map();
+  buildQuestionList();
+});
 
 // 別のJSON（元の問題集など）を読み込む。ファイル選択で渡されたものはブラウザが読ませてくれる
 $("fileInput").addEventListener("change", async (e) => {
@@ -3224,8 +3288,9 @@ $("fileInput").addEventListener("change", async (e) => {
     data.forEach((q) => allQuestions.push({ ...q, sourceFile: q.sourceFile || file.name }));
     answers = new Map();
     document.title = file.name;
+    storageKey = STORAGE_KEY_PREFIX + ":" + file.name;
     setupFilters();
-    buildQuestionList();
+    if (!restoreProgress()) buildQuestionList();
   } catch (err) {
     alert("読み込めませんでした: " + err.message);
   }
@@ -3250,6 +3315,7 @@ function showResult() {
       $("result").classList.add("hidden");
       $("quiz").classList.remove("hidden");
       render();
+      saveProgress();
     });
     table.append(el("tr", {}, [
       el("td", { text: shortSource(r.q.sourceFile) }),
@@ -3273,7 +3339,7 @@ function showResult() {
 }
 
 setupFilters();
-buildQuestionList();
+if (!restoreProgress()) buildQuestionList();
 </script>
 </body>
 </html>
